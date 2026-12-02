@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 import { useStore } from "@/components/app/store";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
-import { taskById } from "@/lib/sample/data";
 import { formatClock } from "@/lib/utils";
 
 function useNow(active: boolean) {
@@ -22,8 +21,8 @@ function useNow(active: boolean) {
 export function MiniTimer() {
   const { timer, stopTimer, pendingSwitch, confirmSwitch, cancelSwitch } = useStore();
   const now = useNow(!!timer);
-  const task = timer ? taskById(timer.taskId) : undefined;
-  const pending = pendingSwitch ? taskById(pendingSwitch) : undefined;
+  const task = timer?.task;
+  const pending = pendingSwitch;
 
   return (
     <>

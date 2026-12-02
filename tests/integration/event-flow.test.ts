@@ -116,13 +116,15 @@ describe("audited event → outbox → realtime client", () => {
       },
     });
     const project = await prisma.project.create({
-      data: { orgId: org.id, workspaceId: ws.id, name: "P" },
+      data: { orgId: org.id, workspaceId: ws.id, name: "P", key: "P" },
     });
+    let n = 0;
     const mk = () =>
       prisma.task.create({
         data: {
           orgId: org.id,
           projectId: project.id,
+          number: ++n,
           title: "T",
           statusId: status.id,
           reporterId: user.id,

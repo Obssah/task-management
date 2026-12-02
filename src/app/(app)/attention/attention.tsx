@@ -12,13 +12,12 @@ import {
   UserX,
   type LucideIcon,
 } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Avatar, EmptyState, PageHeader } from "@/components/ui/misc";
+import { Avatar, EmptyState, PageHeader, SampleDataNotice } from "@/components/ui/misc";
 import { taskById, userById } from "@/lib/sample/data";
 import { attention as initial, type AttentionItem, type AttentionKind } from "@/lib/sample/more";
 import { cn } from "@/lib/utils";
@@ -51,6 +50,7 @@ export function Attention() {
   return (
     <div>
       <PageHeader title="Needs attention" meta={`${items.length} items across your team`} />
+      <SampleDataNotice phase="phase 4" />
       {items.length === 0 ? (
         <EmptyState icon={<CircleCheck />} title="Nothing needs your attention right now." />
       ) : (
@@ -79,12 +79,9 @@ export function Attention() {
                     >
                       <Avatar userId={item.personId} />
                       <div className="min-w-0 flex-1">
-                        <Link
-                          href={`/tasks/${item.taskId}`}
-                          className="block truncate text-sm hover:underline"
-                        >
+                        <span className="block truncate text-sm hover:underline">
                           <span className="text-fg-subtle tabular">{task?.key}</span> {task?.title}
-                        </Link>
+                        </span>
                         <p className="text-fg-muted truncate text-xs">
                           {person?.name} · {item.detail}
                         </p>

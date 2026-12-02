@@ -4,7 +4,7 @@ import { ChevronDown } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { StatusBadge, StatusIcon } from "@/components/ui/status";
-import type { SampleTask } from "@/lib/sample/data";
+import type { TaskView } from "@/lib/types";
 
 const StatusMenuImpl = dynamic(() => import("./status-menu-impl"), {
   ssr: false,
@@ -15,7 +15,7 @@ const StatusMenuImpl = dynamic(() => import("./status-menu-impl"), {
  * Status control. Offers only the moves the workflow allows (§4.2); the server re-checks
  * every move. The menu code loads on first click, keeping it off the first screen (§12).
  */
-export function StatusMenu({ task, compact = false }: { task: SampleTask; compact?: boolean }) {
+export function StatusMenu({ task, compact = false }: { task: TaskView; compact?: boolean }) {
   const [loaded, setLoaded] = useState(false);
   if (loaded) return <StatusMenuImpl task={task} compact={compact} />;
   return (
@@ -29,7 +29,11 @@ export function StatusMenu({ task, compact = false }: { task: SampleTask; compac
         setLoaded(true);
       }}
     >
-      {compact ? <StatusIcon status={task.status} /> : <StatusBadge status={task.status} />}
+      {compact ? (
+        <StatusIcon status={task.status} category={task.statusCategory} />
+      ) : (
+        <StatusBadge status={task.status} category={task.statusCategory} />
+      )}
       {!compact && <ChevronDown className="text-fg-subtle size-3.5" aria-hidden />}
     </button>
   );

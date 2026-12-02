@@ -3,7 +3,7 @@
 import { ArrowDownRight, ArrowUpRight, Info, Minus, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { BarChart } from "@/components/charts/bar-chart";
-import { Avatar, PageHeader } from "@/components/ui/misc";
+import { Avatar, PageHeader, SampleDataNotice } from "@/components/ui/misc";
 import { userById } from "@/lib/sample/data";
 import { kpis, throughput, workload, type Kpi } from "@/lib/sample/more";
 import { cn } from "@/lib/utils";
@@ -15,6 +15,7 @@ export function Dashboard() {
   return (
     <div>
       <PageHeader title="Dashboard" meta="Product workspace" />
+      <SampleDataNotice phase="phase 7" />
       {/* Filters: one row above the charts (date range, then dimensions). */}
       <div className="border-border flex flex-wrap items-center gap-2 border-b px-4 py-2 sm:px-6">
         <label className="text-fg-muted flex items-center gap-2 text-sm">

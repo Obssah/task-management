@@ -16,7 +16,7 @@ import { useStore } from "@/components/app/store";
 import { Button } from "@/components/ui/button";
 import { Avatar, Label } from "@/components/ui/misc";
 import { PriorityBadge } from "@/components/ui/status";
-import { projectById, userById, type SampleTask } from "@/lib/sample/data";
+import type { TaskView } from "@/lib/types";
 import { formatShortDate } from "@/lib/utils";
 import { StatusMenu } from "./status-menu";
 import { TimeSummary } from "./time-summary";
@@ -34,24 +34,27 @@ function Prop({ icon, label, children }: { icon: ReactNode; label: string; child
 }
 
 export function TaskDetail({
-  task,
+  task: raw,
   mode,
   closeHref,
 }: {
-  task: SampleTask;
+  task: TaskView;
   mode: "panel" | "page";
   closeHref?: string;
 }) {
-  const { timer, startTimer, stopTimer } = useStore();
-  const project = projectById(task.projectId);
-  const running = timer?.taskId === task.id;
-  const canTrack = !["Done", "Cancelled", "Blocked", "On hold"].includes(task.status);
+  const { timer, startTimer, stopTimer, local } = useStore();
+  const task = local(raw);
+  const running = timer?.task.id === task.id;
+  const canTrack =
+    task.statusCategory === "NOT_STARTED" ||
+    task.statusCategory === "ACTIVE" ||
+    task.statusCategory === "REVIEW";
 
   return (
     <article className="flex h-full flex-col" aria-labelledby={`task-title-${task.id}`}>
       <div className="border-border flex h-12 shrink-0 items-center gap-2 border-b px-4">
         <span className="text-fg-subtle truncate text-sm">
-          {project?.workspace.name} / {project?.name} / <span className="tabular">{task.key}</span>
+          {task.workspaceName} / {task.projectName} / <span className="tabular">{task.key}</span>
         </span>
         <div className="ml-auto flex items-center gap-1">
           {mode === "panel" && (
@@ -92,17 +95,21 @@ export function TaskDetail({
               <PriorityBadge priority={task.priority} />
             </Prop>
             <Prop icon={<User />} label="Assignees">
-              <span className="flex flex-wrap items-center gap-2">
-                {task.assigneeIds.map((id) => (
-                  <span key={id} className="inline-flex items-center gap-1.5">
-                    <Avatar userId={id} size="sm" />
-                    {userById(id)?.name}
-                    {id === task.accountableId && task.assigneeIds.length > 1 && (
-                      <span className="text-fg-subtle text-xs">(accountable)</span>
-                    )}
-                  </span>
-                ))}
-              </span>
+              {task.assignees.length === 0 ? (
+                <span className="text-fg-subtle">Unassigned</span>
+              ) : (
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {task.assignees.map((p) => (
+                    <span key={p.id} className="inline-flex items-center gap-1.5">
+                      <Avatar person={p} size="sm" />
+                      {p.name}
+                      {p.id === task.accountableId && task.assignees.length > 1 && (
+                        <span className="text-fg-subtle text-xs">(accountable)</span>
+                      )}
+                    </span>
+                  ))}
+                </span>
+              )}
             </Prop>
             <Prop icon={<Calendar />} label="Due">
               <span className="tabular">
@@ -113,13 +120,15 @@ export function TaskDetail({
                 )}
               </span>
             </Prop>
-            <Prop icon={<span className="size-4" />} label="Labels">
-              <span className="flex flex-wrap gap-1">
-                {task.labels.map((l) => (
-                  <Label key={l}>{l}</Label>
-                ))}
-              </span>
-            </Prop>
+            {task.labels.length > 0 && (
+              <Prop icon={<span className="size-4" />} label="Labels">
+                <span className="flex flex-wrap gap-1">
+                  {task.labels.map((l) => (
+                    <Label key={l}>{l}</Label>
+                  ))}
+                </span>
+              </Prop>
+            )}
           </div>
 
           <section className="border-border border-b py-4" aria-labelledby="time-h">
@@ -136,7 +145,7 @@ export function TaskDetail({
                   size="sm"
                   variant="primary"
                   disabled={!canTrack}
-                  onClick={() => startTimer(task.id)}
+                  onClick={() => startTimer({ id: task.id, key: task.key, title: task.title })}
                 >
                   <Play /> Start timer
                 </Button>
@@ -149,7 +158,11 @@ export function TaskDetail({
             <h3 id="desc-h" className="mb-2 text-sm font-medium">
               Description
             </h3>
-            <p className="text-fg-muted text-sm leading-6">{task.description}</p>
+            {task.description ? (
+              <p className="text-fg-muted text-sm leading-6">{task.description}</p>
+            ) : (
+              <p className="text-fg-subtle text-sm">No description yet.</p>
+            )}
           </section>
 
           <section className="py-4" aria-labelledby="sub-h">
@@ -177,7 +190,7 @@ export function TaskDetail({
               <span className="text-fg-subtle tabular">{task.comments}</span>
             </h3>
             <div className="border-border text-fg-subtle rounded-md border px-3 py-2 text-sm">
-              Write a comment…
+              Comments arrive in phase 4.
             </div>
           </section>
         </div>

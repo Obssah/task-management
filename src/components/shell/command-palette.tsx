@@ -4,10 +4,11 @@ import * as D from "@radix-ui/react-dialog";
 import { CornerDownLeft, FileText, Folder, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useStore } from "@/components/app/store";
+import { searchTasksAction, type SearchHit } from "@/app/actions/search";
 import { Kbd } from "@/components/ui/misc";
 import { StatusIcon } from "@/components/ui/status";
-import { workspaces } from "@/lib/sample/data";
+import type { StatusCategory } from "@/lib/domain/workflow";
+import type { NavWorkspace } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface Item {
@@ -36,30 +37,44 @@ const PAGES: [string, string][] = [
 export function CommandPalette({
   open,
   onOpenChange,
+  workspaces,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  workspaces: NavWorkspace[];
 }) {
   const router = useRouter();
-  const { tasks } = useStore();
+  const [hits, setHits] = useState<SearchHit[]>([]);
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
+  // Server search, debounced; stale responses are ignored.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      void searchTasksAction(q)
+        .then((r) => !cancelled && setHits(r))
+        .catch(() => !cancelled && setHits([]));
+    }, 120);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [q, open]);
+
   const items = useMemo<Item[]>(() => {
     const needle = q.trim().toLowerCase();
     const match = (s: string) => !needle || s.toLowerCase().includes(needle);
-    const taskItems: Item[] = tasks
-      .filter((t) => match(`${t.key} ${t.title}`))
-      .slice(0, needle ? 8 : 5)
-      .map((t) => ({
-        id: t.id,
-        group: "Tasks",
-        label: t.title,
-        hint: t.key,
-        href: `/tasks/${t.id}`,
-        icon: <StatusIcon status={t.status} />,
-      }));
+    const taskItems: Item[] = hits.slice(0, needle ? 8 : 5).map((t) => ({
+      id: t.id,
+      group: "Tasks",
+      label: t.title,
+      hint: t.key,
+      href: `/tasks/${t.id}`,
+      icon: <StatusIcon status={t.status} category={t.statusCategory as StatusCategory} />,
+    }));
     const projectItems: Item[] = workspaces
       .flatMap((w) => w.projects.map((p) => ({ ...p, ws: w.name })))
       .filter((p) => match(`${p.name} ${p.ws}`))
@@ -79,7 +94,7 @@ export function CommandPalette({
       icon: <FileText className="text-fg-subtle size-4" />,
     }));
     return [...taskItems, ...projectItems, ...pageItems];
-  }, [q, tasks]);
+  }, [q, hits, workspaces]);
 
   const go = (item: Item | undefined) => {
     if (!item) return;

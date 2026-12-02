@@ -61,6 +61,7 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
   colour that reads well as text on a dark background is too light behind white text.
 
 ## D11. Total blocking time: fail at 400 ms, warn at 200 ms
+
 - Alternatives: fail at 200 ms (first setting).
 - Reason: TBT is a lab stand-in for the spec's INP < 200 ms. Across five identical runs in the
   build sandbox one page ranged 84–255 ms, and the near-empty sign-in page had a 235 ms
@@ -69,7 +70,54 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
   paint) in the end-to-end suite and gate that at 200 ms.
 
 ## D12. Interactive libraries load on first use
+
 - Dialogs (`Modal`), the mobile drawer, the command palette and the status menu load their
   Radix code the first time they open. The tooltip library was removed (unused).
 - Reason: the first-screen JavaScript budget (§12). Before this change the app screens were
   211–225 KB against a 200 KB limit; after it, 185–191 KB.
+
+## D13. Authentication: Better Auth 1.7 (not Auth.js)
+
+- Alternatives: Auth.js v5.
+- Reason: Auth.js’s email/password provider requires JWT sessions, which cannot be listed or
+  revoked, so "sign out everywhere" and immediate deactivation (§1.4, §1.5) would not work.
+  Better Auth keeps sessions in PostgreSQL, has TOTP 2FA with recovery codes, Google and
+  Microsoft SSO, and a Prisma adapter. Passwords use Argon2id (`@node-rs/argon2`, OWASP
+  parameters) instead of the library default.
+- Email: console transport in development; a transactional provider is plugged into
+  `src/server/mailer.ts` before go-live (needs a provider choice and an API key).
+- Per-IP rate limiting uses the library’s in-memory store, which is per process. Move it to
+  Redis when the web tier runs more than one instance. Account lockout (5 failures in
+  15 minutes, stored in PostgreSQL) works across instances already.
+
+## D14. No route-level loading skeleton where data is fast
+
+- The project page’s `loading.tsx` streamed a skeleton first and the content second, which
+  put LCP at ~3 s in 2 of 5 Lighthouse runs (all other pages ~0.6 s). Without it, 14 of 14
+  runs were 0.61–0.81 s. Server-rendered pages whose data is fast render directly; skeletons
+  remain for anything that loads after first paint (SPEC.md UI/UX still holds there).
+- The font moved to `next/font/local` (preloaded, metric-matched fallback) for the same reason.
+
+## D15. Who sees restricted workspaces in admin settings
+
+- The Super Admin sees every restricted workspace’s name and member list in Admin settings,
+  because only they can change its membership (§2.1). They still cannot open its content
+  unless they add themselves, which is audited. Admins do not see restricted workspaces they
+  are not members of anywhere, including admin settings.
+
+## D16. Organisation security settings are Super Admin only
+
+- §1.4 says "Admin can require 2FA per role"; §1.2 reserves org settings for the Super Admin.
+  2FA requirements and the email-domain allow-list are treated as org settings: Super Admin
+  only. Admins see the result (who has 2FA) in the Users list.
+
+## D17. Status changes and timers stay in the browser until phases 2 and 5
+
+- The approved designs let you change status and run timers. In phase 1 these remain local
+  to the browser session (with Undo), clearly not persisted; phase 2 saves workflow moves on
+  the server with the §4 rules, and phase 5 moves timer state to the server (§5.3).
+
+## D18. Task keys
+
+- Each project has a short key (e.g. WEB) and tasks are numbered per project (WEB-101). The
+  migration that introduced them backfills existing rows before making the columns required.

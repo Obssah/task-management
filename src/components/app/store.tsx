@@ -1,28 +1,33 @@
 "use client";
 
 /**
- * Client state for the design-review build: tasks with optimistic updates and the timer.
- * In later phases this becomes a TanStack Query cache patched by realtime events, and the
- * server owns timer state (SPEC.md §3.3, §5.3).
+ * Client-only state: optimistic status changes and the running timer.
+ * Task data itself comes from the server. Status changes and timers are saved to the server
+ * from phase 2 and phase 5; until then they last for the browser session (PHASE_REPORT.md).
  */
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import type { DefaultStatus } from "@/lib/domain/workflow";
-import { tasks as initialTasks, type SampleTask } from "@/lib/sample/data";
+import type { TaskView } from "@/lib/types";
+
+export interface TimerTask {
+  id: string;
+  key: string;
+  title: string;
+}
 
 export interface RunningTimer {
-  taskId: string;
+  task: TimerTask;
   startedAt: number;
-  /** Already-elapsed ms from earlier segments of this run. */
   carriedMs: number;
 }
 
 interface Store {
-  tasks: SampleTask[];
   timer: RunningTimer | null;
-  pendingSwitch: string | null;
-  setStatus: (taskId: string, status: DefaultStatus) => void;
-  startTimer: (taskId: string) => void;
+  pendingSwitch: TimerTask | null;
+  /** Apply local changes (status, time logged this session) to a server task. */
+  local: (t: TaskView) => TaskView;
+  setStatus: (task: TaskView, status: string) => void;
+  startTimer: (task: TimerTask) => void;
   confirmSwitch: () => void;
   cancelSwitch: () => void;
   stopTimer: () => void;
@@ -31,49 +36,46 @@ interface Store {
 const Ctx = createContext<Store | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [tasks, setTasks] = useState(initialTasks);
-  const [timer, setTimer] = useState<RunningTimer | null>(() => ({
-    taskId: "t-1",
-    startedAt: Date.now(),
-    carriedMs: 47 * 60_000,
-  }));
-  const [pendingSwitch, setPendingSwitch] = useState<string | null>(null);
+  const [statuses, setStatuses] = useState<Record<string, string>>({});
+  const [extraLogged, setExtraLogged] = useState<Record<string, number>>({});
+  const [timer, setTimer] = useState<RunningTimer | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState<TimerTask | null>(null);
 
-  const setStatus = useCallback((taskId: string, status: DefaultStatus) => {
-    let previous: DefaultStatus | undefined;
-    setTasks((ts) =>
-      ts.map((t) => {
-        if (t.id !== taskId) return t;
-        previous = t.status;
-        return { ...t, status };
-      }),
-    );
-    const task = initialTasks.find((t) => t.id === taskId);
-    toast(`${task?.key ?? "Task"} moved to ${status}`, {
-      action: {
-        label: "Undo",
-        onClick: () =>
-          previous &&
-          setTasks((ts) => ts.map((t) => (t.id === taskId ? { ...t, status: previous! } : t))),
-      },
-    });
-  }, []);
+  const local = useCallback(
+    (t: TaskView): TaskView => ({
+      ...t,
+      status: statuses[t.id] ?? t.status,
+      loggedMin: t.loggedMin + (extraLogged[t.id] ?? 0),
+    }),
+    [statuses, extraLogged],
+  );
+
+  const setStatus = useCallback(
+    (task: TaskView, status: string) => {
+      const previous = statuses[task.id] ?? task.status;
+      setStatuses((s) => ({ ...s, [task.id]: status }));
+      toast(`${task.key} moved to ${status}`, {
+        action: {
+          label: "Undo",
+          onClick: () => setStatuses((s) => ({ ...s, [task.id]: previous })),
+        },
+      });
+    },
+    [statuses],
+  );
 
   const logTime = useCallback((t: RunningTimer) => {
     const mins = Math.round((Date.now() - t.startedAt) / 60_000);
-    if (mins > 0)
-      setTasks((ts) =>
-        ts.map((x) => (x.id === t.taskId ? { ...x, loggedMin: x.loggedMin + mins } : x)),
-      );
+    if (mins > 0) setExtraLogged((x) => ({ ...x, [t.task.id]: (x[t.task.id] ?? 0) + mins }));
   }, []);
 
   const startTimer = useCallback(
-    (taskId: string) => {
-      if (timer && timer.taskId !== taskId) {
-        setPendingSwitch(taskId);
+    (task: TimerTask) => {
+      if (timer && timer.task.id !== task.id) {
+        setPendingSwitch(task);
         return;
       }
-      if (!timer) setTimer({ taskId, startedAt: Date.now(), carriedMs: 0 });
+      if (!timer) setTimer({ task, startedAt: Date.now(), carriedMs: 0 });
     },
     [timer],
   );
@@ -81,7 +83,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const confirmSwitch = useCallback(() => {
     if (!pendingSwitch) return;
     if (timer) logTime(timer);
-    setTimer({ taskId: pendingSwitch, startedAt: Date.now(), carriedMs: 0 });
+    setTimer({ task: pendingSwitch, startedAt: Date.now(), carriedMs: 0 });
     setPendingSwitch(null);
   }, [pendingSwitch, timer, logTime]);
 
@@ -89,23 +91,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!timer) return;
     logTime(timer);
     setTimer(null);
-    toast("Timer stopped. Time saved.");
+    toast("Timer stopped.");
   }, [timer, logTime]);
 
   const value = useMemo<Store>(
     () => ({
-      tasks,
       timer,
       pendingSwitch,
+      local,
       setStatus,
       startTimer,
       confirmSwitch,
       cancelSwitch: () => setPendingSwitch(null),
       stopTimer,
     }),
-    [tasks, timer, pendingSwitch, setStatus, startTimer, confirmSwitch, stopTimer],
+    [timer, pendingSwitch, local, setStatus, startTimer, confirmSwitch, stopTimer],
   );
-
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

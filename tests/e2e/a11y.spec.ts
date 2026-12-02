@@ -1,38 +1,62 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { fixtures, stateFor } from "./helpers";
 
-/** Accessibility gate (SPEC.md §12, §13.2): every phase screen, light and dark. */
-const SCREENS = [
-  "/my-tasks",
-  "/my-tasks?task=t-1",
-  "/projects/p-web",
-  "/projects/p-web?view=board",
-  "/tasks/t-3",
-  "/inbox",
-  "/attention",
-  "/timesheet",
-  "/dashboard",
-  "/admin",
-  "/admin?section=users",
-  "/gallery",
-  "/sign-in",
-];
+/** Accessibility gate (SPEC.md §12, §13.2): every screen, light and dark, desktop and phone. */
+async function check(page: Page, path: string) {
+  const res = await page.goto(path);
+  expect(res?.status(), path).toBeLessThan(400);
+  await page.waitForLoadState("networkidle");
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  const summary = results.violations.map(
+    (v) => `${v.id}: ${v.nodes.length} × ${v.help} → ${v.nodes[0]?.target.join(" ")}`,
+  );
+  expect(summary, path).toEqual([]);
+}
+
+const signedIn = () => {
+  const fx = fixtures();
+  return [
+    "/my-tasks",
+    `/my-tasks?task=${fx.tasks["WEB-101"]}`,
+    `/projects/${fx.projects.WEB}`,
+    `/projects/${fx.projects.WEB}?view=board`,
+    `/tasks/${fx.tasks["WEB-103"]}`,
+    "/inbox",
+    "/attention",
+    "/timesheet",
+    "/dashboard",
+    "/admin?section=users",
+    "/admin?section=workspaces",
+    "/admin?section=tracking",
+    "/settings/security",
+    "/gallery",
+  ];
+};
+const SIGNED_OUT = ["/sign-in", "/forgot-password", "/reset-password", "/invite/not-a-real-token"];
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`axe ${scheme}`, () => {
     test.use({ colorScheme: scheme });
-    for (const path of SCREENS) {
-      test(`${path} has no accessibility violations @mobile`, async ({ page }) => {
-        await page.goto(path);
-        await page.waitForLoadState("networkidle");
-        const results = await new AxeBuilder({ page })
-          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-          .analyze();
-        const summary = results.violations.map(
-          (v) => `${v.id}: ${v.nodes.length} × ${v.help} → ${v.nodes[0]?.target.join(" ")}`,
-        );
-        expect(summary).toEqual([]);
+
+    test("signed-in screens @mobile", async ({ page }) => {
+      for (const path of signedIn()) await check(page, path);
+    });
+
+    test.describe("Super Admin screens", () => {
+      test.use({ storageState: stateFor("superadmin") });
+      test("security settings @mobile", async ({ page }) => {
+        await check(page, "/admin?section=security");
       });
-    }
+    });
+
+    test.describe("signed out", () => {
+      test.use({ storageState: { cookies: [], origins: [] } });
+      test("account screens @mobile", async ({ page }) => {
+        for (const path of SIGNED_OUT) await check(page, path);
+      });
+    });
   });
 }

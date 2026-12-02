@@ -1,10 +1,11 @@
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { projectById } from "@/lib/sample/data";
+import { getProject } from "@/server/queries";
+import { requireUser } from "@/server/session";
 
 /**
- * The access check runs here, above the loading boundary, so a missing or restricted project
- * returns a real 404 status before any streaming starts (SPEC.md §2.2).
+ * The access check runs here, above the loading boundary, so a missing or inaccessible
+ * project returns a real 404 status before any streaming starts (SPEC.md §2.2, D7).
  */
 export default async function ProjectLayout({
   params,
@@ -14,6 +15,7 @@ export default async function ProjectLayout({
   children: ReactNode;
 }) {
   const { projectId } = await params;
-  if (!projectById(projectId)) notFound();
+  const user = await requireUser();
+  if (!(await getProject(user, projectId))) notFound();
   return children;
 }

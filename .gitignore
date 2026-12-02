@@ -10,3 +10,4 @@ playwright-report
 test-results
 .lighthouseci
 coverage
+tests/e2e/.auth

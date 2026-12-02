@@ -34,6 +34,8 @@ export async function recordEvent(tx: Prisma.TransactionClient, e: AuditEvent) {
       userAgent: e.userAgent ?? null,
     },
   });
+  // Events nobody needs to hear about in realtime (logins, settings) are audited only.
+  if (!e.notify || e.notify.length === 0) return audit;
   await tx.outbox.create({
     data: {
       orgId: e.orgId,

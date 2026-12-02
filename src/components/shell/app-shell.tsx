@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useState, type ReactNode } from "react";
 import { StoreProvider } from "@/components/app/store";
+import type { CurrentUserView, NavProject, NavWorkspace } from "@/lib/types";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 
@@ -12,7 +13,17 @@ const CommandPalette = dynamic(() => import("./command-palette").then((m) => m.C
   ssr: false,
 });
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({
+  children,
+  user,
+  workspaces,
+  shared,
+}: {
+  children: ReactNode;
+  user: CurrentUserView;
+  workspaces: NavWorkspace[];
+  shared: NavProject[];
+}) {
   const [drawer, setDrawer] = useState(false);
   const [drawerLoaded, setDrawerLoaded] = useState(false);
   const [palette, setPalette] = useState(false);
@@ -36,15 +47,25 @@ export function AppShell({ children }: { children: ReactNode }) {
     <StoreProvider>
       <div className="flex h-dvh overflow-hidden">
         <aside className="border-border bg-bg-subtle hidden w-60 shrink-0 border-r lg:block">
-          <Sidebar />
+          <Sidebar user={user} workspaces={workspaces} shared={shared} />
         </aside>
-        {drawerLoaded && <MobileDrawer open={drawer} onOpenChange={setDrawer} />}
+        {drawerLoaded && (
+          <MobileDrawer
+            open={drawer}
+            onOpenChange={setDrawer}
+            user={user}
+            workspaces={workspaces}
+            shared={shared}
+          />
+        )}
         <div className="flex min-w-0 flex-1 flex-col">
-          <Topbar onMenu={() => setDrawer(true)} onSearch={() => setPalette(true)} />
+          <Topbar user={user} onMenu={() => setDrawer(true)} onSearch={() => setPalette(true)} />
           <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
         </div>
       </div>
-      {paletteLoaded && <CommandPalette open={palette} onOpenChange={setPalette} />}
+      {paletteLoaded && (
+        <CommandPalette open={palette} onOpenChange={setPalette} workspaces={workspaces} />
+      )}
     </StoreProvider>
   );
 }

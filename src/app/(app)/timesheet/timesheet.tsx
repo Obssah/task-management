@@ -1,13 +1,12 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, Lock, Plus, Send } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { PageHeader } from "@/components/ui/misc";
+import { PageHeader, SampleDataNotice } from "@/components/ui/misc";
 import { SCHEDULED_MIN_PER_DAY, timesheet, WEEK_DAYS } from "@/lib/sample/more";
 import { cn, formatDuration } from "@/lib/utils";
 
@@ -61,6 +60,7 @@ export function Timesheet() {
           </>
         }
       />
+      <SampleDataNotice phase="phase 5" />
 
       <div className="border-border grid gap-3 border-b px-4 py-4 sm:grid-cols-3 sm:px-6">
         <Summary label="Logged this week" value={formatDuration(weekTotal * 60_000)} />
@@ -117,9 +117,7 @@ export function Timesheet() {
                         <Lock className="size-3.5" aria-hidden /> Restricted work
                       </span>
                     ) : (
-                      <Link href={`/tasks/${r.taskId}`} className="block truncate hover:underline">
-                        {r.label}
-                      </Link>
+                      <span className="block truncate">{r.label}</span>
                     )}
                   </th>
                   {r.minutes.map((m, d) => (

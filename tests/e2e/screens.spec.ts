@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { fixtures } from "./helpers";
 
 test.describe("phase 0 screens, part 2", () => {
   test("command palette opens with Ctrl+K, filters, and navigates with the keyboard", async ({
@@ -10,8 +11,9 @@ test.describe("phase 0 screens, part 2", () => {
     await expect(box).toBeFocused();
     await box.fill("swipe");
     await expect(page.getByRole("option")).toHaveCount(1);
+    await expect(page.getByRole("option")).toContainText("MOB-22");
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/tasks\/t-7$/);
+    await expect(page).toHaveURL(new RegExp(`/tasks/${fixtures().tasks["MOB-22"]}$`));
   });
 
   test("command palette opens from the search button and goes to a page", async ({ page }) => {
@@ -55,7 +57,7 @@ test.describe("phase 0 screens, part 2", () => {
   });
 
   test("who is tracked follows the precedence rules (§5.1)", async ({ page }) => {
-    await page.goto("/admin");
+    await page.goto("/admin?section=tracking");
     const row = (name: string) => page.getByRole("row", { name: new RegExp(name) });
     // Hanna has a personal OFF; Yonas a personal ON; others inherit the org default (ON).
     await expect(row("Hanna Girma")).toContainText("Not tracked");
@@ -67,4 +69,11 @@ test.describe("phase 0 screens, part 2", () => {
     await expect(row("Sara Tesfaye")).toContainText("Operations workspace");
     await expect(row("Yonas Bekele")).toContainText("Tracked");
   });
+});
+
+test("command palette never returns restricted tasks to non-members", async ({ page }) => {
+  await page.goto("/my-tasks");
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox").fill("board pack");
+  await expect(page.getByText("No results for “board pack”.")).toBeVisible();
 });

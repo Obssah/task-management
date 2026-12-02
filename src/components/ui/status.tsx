@@ -13,8 +13,8 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
-import type { DefaultStatus } from "@/lib/domain/workflow";
-import type { Priority } from "@/lib/sample/data";
+import type { DefaultStatus, StatusCategory } from "@/lib/domain/workflow";
+import type { Priority } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** Status and priority are never colour alone: always icon + label (SPEC.md UI/UX). */
@@ -36,15 +36,48 @@ export const PRIORITY_META: Record<Priority, { icon: LucideIcon; label: string; 
   LOW: { icon: ArrowDown, label: "Low", tone: "text-fg-subtle" },
 };
 
-export function StatusIcon({ status, className }: { status: DefaultStatus; className?: string }) {
-  const { icon: Icon, tone } = STATUS_META[status];
+const CATEGORY_FALLBACK: Record<StatusCategory, DefaultStatus> = {
+  NOT_STARTED: "To do",
+  ACTIVE: "In progress",
+  REVIEW: "In review",
+  PAUSED: "On hold",
+  DONE: "Done",
+  CANCELLED: "Cancelled",
+};
+
+/** Custom status names (renamed by a workspace) fall back to their category's icon. */
+function metaFor(status: string, category?: StatusCategory) {
+  return (
+    STATUS_META[status as DefaultStatus] ??
+    STATUS_META[CATEGORY_FALLBACK[category ?? "NOT_STARTED"]]
+  );
+}
+
+export function StatusIcon({
+  status,
+  category,
+  className,
+}: {
+  status: string;
+  category?: StatusCategory;
+  className?: string;
+}) {
+  const { icon: Icon, tone } = metaFor(status, category);
   return <Icon aria-hidden className={cn("size-4 shrink-0", tone, className)} />;
 }
 
-export function StatusBadge({ status, className }: { status: DefaultStatus; className?: string }) {
+export function StatusBadge({
+  status,
+  category,
+  className,
+}: {
+  status: string;
+  category?: StatusCategory;
+  className?: string;
+}) {
   return (
     <span className={cn("text-fg inline-flex items-center gap-1.5 text-sm", className)}>
-      <StatusIcon status={status} />
+      <StatusIcon status={status} category={category} />
       {status}
     </span>
   );

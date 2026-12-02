@@ -1,40 +1,32 @@
-import { ListChecks } from "lucide-react";
 import type { Metadata } from "next";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { redirect } from "next/navigation";
+import { AuthCard } from "@/components/auth/auth-card";
+import { safeNext } from "@/lib/safe-next";
+import { enabledSsoProviders } from "@/server/auth";
+import { getCurrentUser } from "@/server/session";
+import { SignInForm } from "./sign-in-form";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-export default function SignIn() {
+const SSO_ERRORS: Record<string, string> = {
+  sso: "We couldn’t sign you in with that account. This workspace is invite-only, so ask an admin to invite your email address.",
+};
+
+export default async function SignIn({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string; error?: string }>;
+}) {
+  const { next, error } = await searchParams;
+  const target = safeNext(next);
+  if (await getCurrentUser()) redirect(target);
   return (
-    <main className="bg-bg-subtle flex min-h-dvh items-center justify-center p-4">
-      <div className="border-border bg-bg-elevated w-full max-w-sm rounded-md border p-6">
-        <span className="bg-accent text-accent-fg mb-4 flex size-8 items-center justify-center rounded-md">
-          <ListChecks className="size-5" aria-hidden />
-        </span>
-        <h1 className="text-xl font-semibold">Sign in to [COMPANY]</h1>
-        <p className="text-fg-muted mt-1 text-sm">Access is by invitation only.</p>
-        <div className="mt-5 grid gap-2">
-          <Button className="w-full">Continue with Google</Button>
-          <Button className="w-full">Continue with Microsoft</Button>
-        </div>
-        <div className="text-fg-subtle my-4 flex items-center gap-3 text-xs">
-          <span className="bg-border h-px flex-1" /> or <span className="bg-border h-px flex-1" />
-        </div>
-        <form className="grid gap-3">
-          <label className="grid gap-1">
-            <span className="text-sm font-medium">Work email</span>
-            <Input type="email" autoComplete="email" required />
-          </label>
-          <label className="grid gap-1">
-            <span className="text-sm font-medium">Password</span>
-            <Input type="password" autoComplete="current-password" required />
-          </label>
-          <Button type="submit" variant="primary" className="mt-1 w-full">
-            Sign in
-          </Button>
-        </form>
-      </div>
-    </main>
+    <AuthCard title="Sign in to [COMPANY]" subtitle="Access is by invitation only.">
+      <SignInForm
+        next={target}
+        providers={enabledSsoProviders}
+        initialError={error ? (SSO_ERRORS[error] ?? SSO_ERRORS.sso!) : null}
+      />
+    </AuthCard>
   );
 }

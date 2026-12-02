@@ -5,36 +5,25 @@ import {
   BarChart3,
   ChevronDown,
   Clock,
-  Settings,
   Globe,
   Inbox,
   LayoutGrid,
   ListChecks,
   Lock,
+  Settings,
+  Share2,
   ShieldCheck,
-  Star,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { notifications, workspaces } from "@/lib/sample/data";
-import { attention } from "@/lib/sample/more";
+import type { CurrentUserView, NavProject, NavWorkspace } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const VIS_ICON = { PUBLIC: Globe, PRIVATE: Lock, RESTRICTED: ShieldCheck } as const;
 const VIS_LABEL = { PUBLIC: "Public", PRIVATE: "Private", RESTRICTED: "Restricted" } as const;
 
-function NavItem({
-  href,
-  icon,
-  children,
-  count,
-}: {
-  href: string;
-  icon: ReactNode;
-  children: ReactNode;
-  count?: number;
-}) {
+function NavItem({ href, icon, children }: { href: string; icon: ReactNode; children: ReactNode }) {
   const pathname = usePathname();
   const active = pathname === href || pathname.startsWith(`${href}/`);
   return (
@@ -48,14 +37,25 @@ function NavItem({
     >
       {icon}
       <span className="flex-1 truncate">{children}</span>
-      {count ? <span className="text-fg-subtle tabular text-xs">{count}</span> : null}
     </Link>
   );
 }
 
-export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const unread = notifications.filter((n) => n.unread).length;
-  const attentionCount = attention.length;
+const projectDot = <span className="bg-border-strong size-2 rounded-sm" />;
+
+export function Sidebar({
+  user,
+  workspaces,
+  shared,
+  onNavigate,
+}: {
+  user: CurrentUserView;
+  workspaces: NavWorkspace[];
+  shared: NavProject[];
+  onNavigate?: () => void;
+}) {
+  const isGuest = user.orgRole === "GUEST";
+  const isAdmin = user.orgRole === "ADMIN" || user.orgRole === "SUPER_ADMIN";
   return (
     <nav
       aria-label="Main"
@@ -71,35 +71,52 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       <div className="flex flex-col gap-0.5">
-        <NavItem href="/my-tasks" icon={<ListChecks />}>
-          My Tasks
-        </NavItem>
-        <NavItem href="/inbox" icon={<Inbox />} count={unread}>
-          Inbox
-        </NavItem>
-        <NavItem href="/attention" icon={<AlertCircle />} count={attentionCount}>
-          Needs attention
-        </NavItem>
-        <NavItem href="/timesheet" icon={<Clock />}>
-          Timesheet
-        </NavItem>
-        <NavItem href="/dashboard" icon={<BarChart3 />}>
-          Dashboard
-        </NavItem>
-        <NavItem href="/admin" icon={<Settings />}>
-          Admin settings
-        </NavItem>
-        <NavItem href="/gallery" icon={<LayoutGrid />}>
-          Component gallery
-        </NavItem>
+        {!isGuest && (
+          <NavItem href="/my-tasks" icon={<ListChecks />}>
+            My Tasks
+          </NavItem>
+        )}
+        {/* Screens below still run on phase-0 sample data; they connect in later phases. */}
+        {!isGuest && (
+          <>
+            <NavItem href="/inbox" icon={<Inbox />}>
+              Inbox
+            </NavItem>
+            <NavItem href="/attention" icon={<AlertCircle />}>
+              Needs attention
+            </NavItem>
+            <NavItem href="/timesheet" icon={<Clock />}>
+              Timesheet
+            </NavItem>
+            <NavItem href="/dashboard" icon={<BarChart3 />}>
+              Dashboard
+            </NavItem>
+          </>
+        )}
+        {isAdmin && (
+          <NavItem href="/admin" icon={<Settings />}>
+            Admin settings
+          </NavItem>
+        )}
+        {!isGuest && (
+          <NavItem href="/gallery" icon={<LayoutGrid />}>
+            Component gallery
+          </NavItem>
+        )}
       </div>
 
-      <div>
-        <p className="text-fg-subtle px-2 pb-1 text-xs font-medium">Favourites</p>
-        <NavItem href="/projects/p-web" icon={<Star />}>
-          Web app
-        </NavItem>
-      </div>
+      {shared.length > 0 && (
+        <div>
+          <p className="text-fg-subtle flex items-center gap-1.5 px-2 pb-1 text-xs font-medium">
+            Shared with you <Share2 className="size-3" aria-hidden />
+          </p>
+          {shared.map((p) => (
+            <NavItem key={p.id} href={`/projects/${p.id}`} icon={projectDot}>
+              {p.name}
+            </NavItem>
+          ))}
+        </div>
+      )}
 
       {workspaces.map((w) => {
         const Icon = VIS_ICON[w.visibility];
@@ -109,12 +126,11 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               {w.name}
               <Icon className="size-3" aria-label={VIS_LABEL[w.visibility]} />
             </p>
+            {w.projects.length === 0 && (
+              <p className="text-fg-subtle px-2 py-1 text-xs">No projects yet</p>
+            )}
             {w.projects.map((p) => (
-              <NavItem
-                key={p.id}
-                href={`/projects/${p.id}`}
-                icon={<span className="bg-border-strong size-2 rounded-sm" />}
-              >
+              <NavItem key={p.id} href={`/projects/${p.id}`} icon={projectDot}>
                 {p.name}
               </NavItem>
             ))}

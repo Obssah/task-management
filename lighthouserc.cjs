@@ -1,31 +1,26 @@
 /**
  * Speed budgets (SPEC.md §12), enforced in CI (§13.2). A broken budget fails the build.
+ * Needs a running server and `node scripts/perf-prep.mjs` first (sign-in cookie + real URLs).
  * Mobile emulation with simulated 4G, the default Lighthouse profile.
  */
-const PORT = process.env.LHCI_PORT ?? "3200";
-const base = `http://localhost:${PORT}`;
+// Lighthouse CI loads this file with require(), so it stays CommonJS.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { readFileSync } = require("node:fs");
+
+const perf = JSON.parse(readFileSync(".lighthouseci/perf.json", "utf8"));
+// LHCI_SET=public measures signed-out pages without the session cookie (Lighthouse does not
+// re-send an extra Cookie header across redirects, so the two sets run separately).
+const isPublic = process.env.LHCI_SET === "public";
 
 module.exports = {
   ci: {
     collect: {
-      startServerCommand: `pnpm start --port ${PORT}`,
-      startServerReadyPattern: "Ready",
-      url: [
-        "/my-tasks",
-        "/projects/p-web",
-        "/projects/p-web?view=board",
-        "/tasks/t-1",
-        "/inbox",
-        "/attention",
-        "/timesheet",
-        "/dashboard",
-        "/admin",
-        "/sign-in",
-      ].map((p) => base + p),
+      url: isPublic ? perf.publicUrls : perf.urls,
       numberOfRuns: 5,
       settings: {
         chromeFlags: "--headless=new --no-sandbox",
         onlyCategories: ["performance", "accessibility", "best-practices"],
+        ...(isPublic ? {} : { extraHeaders: JSON.stringify({ Cookie: perf.cookie }) }),
       },
     },
     assert: {
@@ -62,6 +57,9 @@ module.exports = {
         },
       ],
     },
-    upload: { target: "filesystem", outputDir: ".lighthouseci/reports" },
+    upload: {
+      target: "filesystem",
+      outputDir: isPublic ? ".lighthouseci/reports-public" : ".lighthouseci/reports",
+    },
   },
 };

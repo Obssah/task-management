@@ -64,13 +64,20 @@ enum OutboxStatus {
 }
 
 model Organization {
-  id        String   @id @default(uuid()) @db.Uuid
-  name      String
-  timezone  String   @default("UTC")
-  createdAt DateTime @default(now()) @map("created_at")
+  id                   String    @id @default(uuid()) @db.Uuid
+  name                 String
+  timezone             String    @default("UTC")
+  /// §1.4: optional email-domain allow-list for invitations and SSO. Empty = any domain.
+  allowedEmailDomains  String[]  @default([]) @map("allowed_email_domains")
+  /// §1.4: roles that must use 2FA.
+  require2faRoles      OrgRole[] @default([]) @map("require_2fa_roles")
+  /// §1.4: members of restricted workspaces must use 2FA.
+  require2faRestricted Boolean   @default(true) @map("require_2fa_restricted")
+  createdAt            DateTime  @default(now()) @map("created_at")
 
-  users      User[]
-  workspaces Workspace[]
+  users       User[]
+  workspaces  Workspace[]
+  invitations Invitation[]
 
   @@map("organizations")
 }
@@ -80,6 +87,9 @@ model User {
   orgId              String    @map("org_id") @db.Uuid
   email              String
   name               String
+  emailVerified      Boolean   @default(false) @map("email_verified")
+  image              String?
+  twoFactorEnabled   Boolean   @default(false) @map("two_factor_enabled")
   orgRole            OrgRole   @default(MEMBER) @map("org_role")
   reportingManagerId String?   @map("reporting_manager_id") @db.Uuid
   timezone           String    @default("UTC")
@@ -87,15 +97,22 @@ model User {
   weekStart          Int       @default(1) @map("week_start")
   deactivatedAt      DateTime? @map("deactivated_at")
   createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at")
 
   org              Organization          @relation(fields: [orgId], references: [id])
+  sessions         Session[]
+  accounts         Account[]
+  twoFactors       TwoFactor[]
+  guestProjects    ProjectGuest[]
   reportingManager User?                 @relation("ReportingLine", fields: [reportingManagerId], references: [id])
   directReports    User[]                @relation("ReportingLine")
   memberships      WorkspaceMembership[]
   timeEntries      TimeEntry[]
   assignments      TaskAssignee[]
 
-  @@unique([orgId, email])
+  /// Email is the sign-in identifier, so it is unique across the deployment.
+  @@unique([email])
+  @@index([orgId])
   @@map("users")
 }
 
@@ -138,12 +155,17 @@ model Project {
   orgId       String    @map("org_id") @db.Uuid
   workspaceId String    @map("workspace_id") @db.Uuid
   name        String
+  /// Short prefix for task keys, e.g. "WEB" → WEB-101.
+  key         String
+  nextNumber  Int       @default(1) @map("next_number")
   createdAt   DateTime  @default(now()) @map("created_at")
   archivedAt  DateTime? @map("archived_at")
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  workspace Workspace      @relation(fields: [workspaceId], references: [id])
   tasks     Task[]
+  guests    ProjectGuest[]
 
+  @@unique([orgId, key])
   @@index([workspaceId])
   @@map("projects")
 }
@@ -168,6 +190,7 @@ model Task {
   orgId                 String    @map("org_id") @db.Uuid
   projectId             String    @map("project_id") @db.Uuid
   parentId              String?   @map("parent_id") @db.Uuid
+  number                Int
   title                 String
   description           Json?
   statusId              String    @map("status_id") @db.Uuid
@@ -181,6 +204,8 @@ model Task {
   estimateBaselineMin   Int?      @map("estimate_baseline_min")
   estimateCurrentMin    Int?      @map("estimate_current_min")
   cycle                 Int       @default(1)
+  /// §1.5 / §2.4: set when the accountable assignee was deactivated or lost access.
+  needsReassignment     Boolean   @default(false) @map("needs_reassignment")
   version               Int       @default(1)
   createdAt             DateTime  @default(now()) @map("created_at")
   updatedAt             DateTime  @updatedAt @map("updated_at")
@@ -193,6 +218,7 @@ model Task {
   assignees   TaskAssignee[]
   timeEntries TimeEntry[]
 
+  @@unique([projectId, number])
   @@index([projectId, statusId])
   @@index([accountableAssigneeId, dueAt])
   @@index([parentId])
@@ -268,4 +294,129 @@ model Outbox {
 
   @@index([status, createdAt])
   @@map("outbox")
+}
+
+// ---------------------------------------------------------------------------
+// Authentication (Better Auth core + two-factor plugin), SPEC.md §1.4
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id @default(uuid()) @db.Uuid
+  userId                String    @map("user_id") @db.Uuid
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at")
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at")
+  scope                 String?
+  /// Argon2id hash for the email/password provider.
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id @default(uuid()) @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+model TwoFactor {
+  id                      String    @id @default(uuid()) @db.Uuid
+  userId                  String    @map("user_id") @db.Uuid
+  secret                  String
+  backupCodes             String    @map("backup_codes")
+  verified                Boolean   @default(true)
+  failedVerificationCount Int       @default(0) @map("failed_verification_count")
+  lockedUntil             DateTime? @map("locked_until")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([secret])
+  @@map("two_factors")
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+}
+
+/// §1.4: accounts exist only by invitation.
+model Invitation {
+  id                 String           @id @default(uuid()) @db.Uuid
+  orgId              String           @map("org_id") @db.Uuid
+  email              String
+  name               String
+  orgRole            OrgRole          @default(MEMBER) @map("org_role")
+  reportingManagerId String?          @map("reporting_manager_id") @db.Uuid
+  /// SHA-256 of the token sent by email; the token itself is never stored.
+  tokenHash          String           @unique @map("token_hash")
+  status             InvitationStatus @default(PENDING)
+  invitedById        String           @map("invited_by_id") @db.Uuid
+  expiresAt          DateTime         @map("expires_at")
+  createdAt          DateTime         @default(now()) @map("created_at")
+  acceptedAt         DateTime?        @map("accepted_at")
+
+  org Organization @relation(fields: [orgId], references: [id])
+
+  @@index([orgId, status])
+  @@index([email])
+  @@map("invitations")
+}
+
+/// §1.4: failed sign-ins per email, for account lockout.
+model LoginAttempt {
+  id        String   @id @default(uuid()) @db.Uuid
+  email     String
+  ip        String?
+  success   Boolean
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([email, createdAt])
+  @@map("login_attempts")
+}
+
+/// §1.2: a Guest sees only the projects they are invited to.
+model ProjectGuest {
+  orgId     String   @map("org_id") @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@id([projectId, userId])
+  @@index([userId])
+  @@map("project_guests")
 }

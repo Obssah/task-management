@@ -1,24 +1,45 @@
 /**
  * Registry of every entry point and the policy that guards it (SPEC.md §1.3, §13.2 check 3).
  * A route file, server action module or realtime handler that is not listed here fails CI.
- * "public" is allowed only for health checks and sign-in.
- * "sample-data" marks phase-0 design screens; each must move to a real policy when wired.
+ *
+ * - "public": reachable signed out. Only health, sign-in and account-recovery screens.
+ * - "token": reachable signed out, but only with a valid single-use token (invitations).
+ * - "session": any signed-in user, acting only on their own account.
+ * - "sample-data": phase-0 design screen behind sign-in; must move to a real policy when wired.
+ * - { policy }: the policy function(s) applied.
  */
-export type Guard = "public" | "sample-data" | { policy: string };
+export type Guard = "public" | "token" | "session" | "sample-data" | { policy: string };
 
 export const ENTRY_POINTS: Record<string, Guard> = {
   "src/app/page.tsx": "public",
   "src/app/sign-in/page.tsx": "public",
+  "src/app/forgot-password/page.tsx": "public",
+  "src/app/reset-password/page.tsx": "public",
   "src/app/api/health/route.ts": "public",
-  "src/app/(app)/my-tasks/page.tsx": "sample-data",
+  // Better Auth endpoints: each enforces its own session/token checks; sign-up is disabled.
+  "src/app/api/auth/[...all]/route.ts": "public",
+  "src/app/invite/[token]/page.tsx": "token",
+  "src/app/invite/[token]/actions.ts": "token",
+  "src/app/(app)/settings/security/page.tsx": "session",
+  "src/app/(app)/settings/security/actions.ts": "session",
+  "src/app/(app)/my-tasks/page.tsx": { policy: "taskWhere(actor) + assignee = self" },
+  "src/app/(app)/projects/[projectId]/page.tsx": {
+    policy: "projectWhere(actor) → 404; taskWhere(actor)",
+  },
+  "src/app/(app)/tasks/[taskId]/page.tsx": { policy: "taskWhere(actor) → 404" },
+  "src/app/actions/search.ts": { policy: "taskWhere(actor)" },
   "src/app/(app)/inbox/page.tsx": "sample-data",
   "src/app/(app)/gallery/page.tsx": "sample-data",
   "src/app/(app)/timesheet/page.tsx": "sample-data",
   "src/app/(app)/attention/page.tsx": "sample-data",
   "src/app/(app)/dashboard/page.tsx": "sample-data",
-  "src/app/(app)/admin/page.tsx": "sample-data",
-  "src/app/(app)/projects/[projectId]/page.tsx": "sample-data",
-  "src/app/(app)/tasks/[taskId]/page.tsx": "sample-data",
+  "src/app/(app)/admin/page.tsx": {
+    policy: "orgRole ADMIN | SUPER_ADMIN else 404; workspaceWhere(actor) unless Super Admin",
+  },
+  "src/app/(app)/admin/actions.ts": {
+    policy:
+      "admin-policy (canInvite/canChangeRole/canDeactivate/canSetManager) + can(workspace.manageMembers)",
+  },
   "src/server/realtime-server.ts": {
     policy: "realtime.connect (token) + subscribe denied by default",
   },

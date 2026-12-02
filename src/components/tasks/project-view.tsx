@@ -1,10 +1,10 @@
 "use client";
 
-import { Kanban, Plus, Table2 } from "lucide-react";
+import { FolderOpen, Kanban, Plus, Table2 } from "lucide-react";
 import Link from "next/link";
-import { useStore } from "@/components/app/store";
 import { Button } from "@/components/ui/button";
-import { PageHeader } from "@/components/ui/misc";
+import { EmptyState, PageHeader } from "@/components/ui/misc";
+import type { TaskView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { TaskBoard } from "./task-board";
 import { TaskDetail } from "./task-detail";
@@ -13,19 +13,23 @@ import { TaskTable } from "./task-table";
 export function ProjectView({
   projectId,
   title,
+  tasks,
   view,
   selected,
+  today,
+  canCreate,
 }: {
   projectId: string;
   title: string;
+  tasks: TaskView[];
   view: "table" | "board";
   selected?: string;
+  today: string;
+  canCreate: boolean;
 }) {
-  const { tasks } = useStore();
-  const projectTasks = tasks.filter((t) => t.projectId === projectId);
   const base = `/projects/${projectId}${view === "board" ? "?view=board" : ""}`;
   const hrefFor = (id: string) => `${base}${base.includes("?") ? "&" : "?"}task=${id}`;
-  const selectedTask = projectTasks.find((t) => t.id === selected);
+  const selectedTask = tasks.find((t) => t.id === selected);
 
   const tab = (v: "table" | "board", label: string, Icon: typeof Table2) => (
     <Link
@@ -45,11 +49,18 @@ export function ProjectView({
       <div className="flex min-w-0 flex-1 flex-col">
         <PageHeader
           title={title}
-          meta={`${projectTasks.length} tasks`}
+          meta={`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}
           actions={
-            <Button variant="primary" size="sm">
-              <Plus /> New task
-            </Button>
+            canCreate ? (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled
+                title="Creating tasks arrives in phase 2"
+              >
+                <Plus /> New task
+              </Button>
+            ) : undefined
           }
         />
         <div className="border-border flex h-10 items-center gap-1 border-b px-4 sm:px-6">
@@ -57,10 +68,12 @@ export function ProjectView({
           {tab("board", "Board", Kanban)}
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
-          {view === "board" ? (
-            <TaskBoard tasks={projectTasks} hrefFor={hrefFor} />
+          {tasks.length === 0 ? (
+            <EmptyState icon={<FolderOpen />} title="No tasks in this project yet." />
+          ) : view === "board" ? (
+            <TaskBoard tasks={tasks} hrefFor={hrefFor} />
           ) : (
-            <TaskTable tasks={projectTasks} hrefFor={hrefFor} selectedId={selected} />
+            <TaskTable tasks={tasks} hrefFor={hrefFor} selectedId={selected} today={today} />
           )}
         </div>
       </div>

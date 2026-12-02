@@ -1,39 +1,48 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { userById } from "@/lib/sample/data";
+import type { Person } from "@/lib/types";
 
+/** Pass a real `person`; `userId` resolves only the phase-0 sample people. */
 export function Avatar({
   userId,
+  person,
   size = "md",
   className,
 }: {
-  userId: string;
+  userId?: string;
+  person?: Person;
   size?: "sm" | "md";
   className?: string;
 }) {
-  const u = userById(userId);
+  const sample = userId ? userById(userId) : undefined;
+  const name = person?.name ?? sample?.name;
+  const initials = person?.initials ?? sample?.initials ?? "?";
   return (
     <span
-      title={u?.name}
+      title={name}
       className={cn(
         "bg-bg-muted text-fg-muted ring-bg inline-flex shrink-0 items-center justify-center rounded-full font-medium ring-2",
         size === "sm" ? "size-6 text-[10px]" : "size-7 text-[11px]",
         className,
       )}
     >
-      {u?.initials ?? "?"}
-      <span className="sr-only">{u?.name}</span>
+      <span aria-hidden>{initials}</span>
+      <span className="sr-only">{name}</span>
     </span>
   );
 }
 
-export function AvatarStack({ ids }: { ids: string[] }) {
+export function AvatarStack({ ids, people }: { ids?: string[]; people?: Person[] }) {
+  const items: Array<{ key: string; person?: Person; userId?: string }> = people
+    ? people.map((p) => ({ key: p.id, person: p }))
+    : (ids ?? []).map((id) => ({ key: id, userId: id }));
   return (
     <span className="flex -space-x-1">
-      {ids.slice(0, 3).map((id) => (
-        <Avatar key={id} userId={id} size="sm" />
+      {items.slice(0, 3).map((i) => (
+        <Avatar key={i.key} person={i.person} userId={i.userId} size="sm" />
       ))}
-      {ids.length > 3 && <span className="text-fg-subtle pl-2 text-xs">+{ids.length - 3}</span>}
+      {items.length > 3 && <span className="text-fg-subtle pl-2 text-xs">+{items.length - 3}</span>}
     </span>
   );
 }
@@ -93,5 +102,14 @@ export function PageHeader({
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>
+  );
+}
+
+/** Shown on screens that still run on the approved phase-0 sample data. */
+export function SampleDataNotice({ phase }: { phase: string }) {
+  return (
+    <p className="border-border bg-bg-subtle text-fg-muted border-b px-4 py-1.5 text-xs sm:px-6">
+      Preview with sample data. This screen connects to real data in {phase}.
+    </p>
   );
 }

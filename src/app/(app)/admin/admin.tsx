@@ -1,54 +1,14 @@
 "use client";
 
-import { Clock, Search, UserPlus, Users } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Avatar, PageHeader } from "@/components/ui/misc";
+import { Avatar } from "@/components/ui/misc";
 import { resolveTracking, type OnOffInherit } from "@/lib/domain/tracking";
-import { userById, users, workspaces } from "@/lib/sample/data";
-import { trackingSettings, userDirectory } from "@/lib/sample/more";
+import { users, workspaces } from "@/lib/sample/data";
+import { trackingSettings } from "@/lib/sample/more";
 import { cn } from "@/lib/utils";
 
-const SECTIONS = [
-  { id: "tracking", label: "Time tracking", icon: Clock },
-  { id: "users", label: "Users", icon: Users },
-] as const;
-
-export function Admin({ section }: { section: "tracking" | "users" }) {
-  return (
-    <div className="flex min-h-full flex-col">
-      <PageHeader title="Admin settings" />
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <nav
-          aria-label="Settings sections"
-          className="border-border flex gap-1 border-b p-2 md:w-52 md:flex-col md:border-r md:border-b-0 md:p-3"
-        >
-          {SECTIONS.map((s) => (
-            <Link
-              key={s.id}
-              href={`/admin?section=${s.id}`}
-              aria-current={section === s.id ? "page" : undefined}
-              className={cn(
-                "text-fg-muted hover:bg-bg-hover hover:text-fg flex h-8 items-center gap-2 rounded-md px-2 text-sm",
-                section === s.id && "bg-bg-hover text-fg font-medium",
-              )}
-            >
-              <s.icon className="size-4" aria-hidden /> {s.label}
-            </Link>
-          ))}
-        </nav>
-        <div className="min-w-0 flex-1">
-          {section === "users" ? <UsersSection /> : <TrackingSection />}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Segmented<T extends string>({
+export function Segmented<T extends string>({
   value,
   options,
   onChange,
@@ -90,7 +50,7 @@ const OII = [
   { value: "OFF", label: "Off" },
 ] as const;
 
-function TrackingSection() {
+export function TrackingSection() {
   const [global, setGlobal] = useState<"ON" | "OFF">(trackingSettings.global);
   const [ws, setWs] = useState<Record<string, OnOffInherit>>(trackingSettings.workspaces);
   const [us, setUs] = useState<Record<string, OnOffInherit>>(trackingSettings.users);
@@ -252,96 +212,6 @@ function TrackingSection() {
           above.
         </p>
       </section>
-    </div>
-  );
-}
-
-function UsersSection() {
-  const [q, setQ] = useState("");
-  const rows = userDirectory.filter(
-    (u) =>
-      (userById(u.id)?.name ?? "").toLowerCase().includes(q.toLowerCase()) ||
-      u.email.includes(q.toLowerCase()),
-  );
-  return (
-    <div className="space-y-4 px-4 py-6 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="relative w-full max-w-xs">
-          <Search
-            className="text-fg-subtle pointer-events-none absolute top-2 left-2.5 size-4"
-            aria-hidden
-          />
-          <Input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search people"
-            aria-label="Search people"
-            className="pl-8"
-          />
-        </div>
-        <Button variant="primary" size="sm" onClick={() => toast("Invitation sent")}>
-          <UserPlus /> Invite people
-        </Button>
-      </div>
-      <div
-        tabIndex={0}
-        role="region"
-        aria-label="People"
-        className="border-border overflow-x-auto rounded-md border"
-      >
-        <table className="w-full min-w-[640px] text-sm">
-          <thead>
-            <tr className="border-border text-fg-subtle h-9 border-b text-xs">
-              <th scope="col" className="px-3 text-left font-medium">
-                Name
-              </th>
-              <th scope="col" className="px-3 text-left font-medium">
-                Role
-              </th>
-              <th scope="col" className="px-3 text-left font-medium">
-                Reports to
-              </th>
-              <th scope="col" className="px-3 text-left font-medium">
-                Last active
-              </th>
-              <th scope="col" className="px-3 text-left font-medium">
-                Status
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((u) => (
-              <tr
-                key={u.id}
-                className="border-border hover:bg-bg-subtle h-12 border-b last:border-0"
-              >
-                <th scope="row" className="px-3 text-left font-normal">
-                  <span className="flex items-center gap-2">
-                    <Avatar userId={u.id} />
-                    <span>
-                      <span className="block">{userById(u.id)?.name}</span>
-                      <span className="text-fg-subtle block text-xs">{u.email}</span>
-                    </span>
-                  </span>
-                </th>
-                <td className="text-fg-muted px-3">{u.orgRole}</td>
-                <td className="text-fg-muted px-3">
-                  {u.managerId ? userById(u.managerId)?.name : "—"}
-                </td>
-                <td className="text-fg-muted px-3">{u.lastActive}</td>
-                <td className="text-fg-muted px-3">{u.status}</td>
-              </tr>
-            ))}
-            {rows.length === 0 && (
-              <tr>
-                <td colSpan={5} className="text-fg-muted px-3 py-8 text-center text-sm">
-                  No one matches “{q}”.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
     </div>
   );
 }

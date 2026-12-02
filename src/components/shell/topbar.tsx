@@ -6,7 +6,7 @@ import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Avatar, Kbd } from "@/components/ui/misc";
-import { ME, notifications } from "@/lib/sample/data";
+import type { CurrentUserView } from "@/lib/types";
 import { MiniTimer } from "./mini-timer";
 
 function ThemeToggle() {
@@ -30,8 +30,15 @@ function ThemeToggle() {
   );
 }
 
-export function Topbar({ onMenu, onSearch }: { onMenu: () => void; onSearch: () => void }) {
-  const unread = notifications.filter((n) => n.unread).length;
+export function Topbar({
+  user,
+  onMenu,
+  onSearch,
+}: {
+  user: CurrentUserView;
+  onMenu: () => void;
+  onSearch: () => void;
+}) {
   return (
     <header className="border-border flex h-12 shrink-0 items-center gap-2 border-b px-2 sm:px-4">
       <Button
@@ -65,17 +72,18 @@ export function Topbar({ onMenu, onSearch }: { onMenu: () => void; onSearch: () 
         <Link
           href="/inbox"
           className="text-fg-muted hover:bg-bg-hover hover:text-fg relative inline-flex size-8 items-center justify-center rounded-md"
-          aria-label={`Inbox, ${unread} unread`}
+          aria-label="Inbox"
         >
           <Bell className="size-4" />
-          {unread > 0 && (
-            <span
-              className="bg-accent absolute top-1.5 right-1.5 size-2 rounded-full"
-              aria-hidden
-            />
-          )}
         </Link>
-        <Avatar userId={ME} className="ml-1" />
+        <Link
+          href="/settings/security"
+          className="ml-1 rounded-full"
+          title={`${user.name} · ${user.email}`}
+        >
+          <span className="sr-only">Account settings for </span>
+          <Avatar person={user} />
+        </Link>
       </div>
     </header>
   );

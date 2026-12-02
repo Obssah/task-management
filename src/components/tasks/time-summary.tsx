@@ -1,8 +1,14 @@
 import { cn, formatDuration } from "@/lib/utils";
-import type { SampleTask } from "@/lib/sample/data";
+import type { TaskView } from "@/lib/types";
 
 /** §5.5: estimated, logged, remaining, % used. Over estimate: remaining is negative and red. */
-export function TimeSummary({ task, extraMs = 0 }: { task: SampleTask; extraMs?: number }) {
+export function TimeSummary({
+  task,
+  extraMs = 0,
+}: {
+  task: Pick<TaskView, "estimateMin" | "loggedMin">;
+  extraMs?: number;
+}) {
   const logged = task.loggedMin * 60_000 + extraMs;
   if (task.estimateMin == null) {
     return (

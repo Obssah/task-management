@@ -2,38 +2,32 @@
 
 import { MessageSquare } from "lucide-react";
 import Link from "next/link";
+import { useStore } from "@/components/app/store";
 import { AvatarStack } from "@/components/ui/misc";
 import { PriorityBadge, StatusIcon } from "@/components/ui/status";
-import type { DefaultStatus } from "@/lib/domain/workflow";
-import type { SampleTask } from "@/lib/sample/data";
+import type { TaskView } from "@/lib/types";
 import { formatDuration } from "@/lib/utils";
 import { StatusMenu } from "./status-menu";
 
-const COLUMNS: DefaultStatus[] = [
-  "Backlog",
-  "To do",
-  "In progress",
-  "In review",
-  "Blocked",
-  "On hold",
-  "Done",
-];
+const COLUMNS = ["Backlog", "To do", "In progress", "In review", "Blocked", "On hold", "Done"];
 
 /** Board: one swipeable column at a time on phones (snap scrolling). */
 export function TaskBoard({
   tasks,
   hrefFor,
 }: {
-  tasks: SampleTask[];
+  tasks: TaskView[];
   hrefFor: (id: string) => string;
 }) {
+  const { local } = useStore();
+  const view = tasks.map(local);
   return (
     <div
       className="flex h-full snap-x snap-mandatory gap-3 overflow-x-auto p-4 sm:px-6"
       aria-label="Board"
     >
       {COLUMNS.map((col) => {
-        const items = tasks.filter((t) => t.status === col);
+        const items = view.filter((t) => t.status === col);
         return (
           <section
             key={col}
@@ -76,7 +70,7 @@ export function TaskBoard({
                       </span>
                     )}
                     <span className="ml-auto">
-                      <AvatarStack ids={t.assigneeIds} />
+                      <AvatarStack people={t.assignees} />
                     </span>
                   </div>
                 </Link>

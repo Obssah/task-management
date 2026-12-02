@@ -10,13 +10,12 @@ import {
   ShieldQuestion,
   UserPlus,
 } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { PageHeader } from "@/components/ui/misc";
+import { PageHeader, SampleDataNotice } from "@/components/ui/misc";
 import { notifications as initial, taskById } from "@/lib/sample/data";
 import { cn } from "@/lib/utils";
 
@@ -58,14 +57,14 @@ export function InboxView() {
           </>
         }
       />
+      <SampleDataNotice phase="phase 4" />
       <ul className="divide-border divide-y">
         {items.map((n) => {
           const Icon = ICONS[n.kind];
           const task = taskById(n.taskId);
           return (
             <li key={n.id}>
-              <Link
-                href={`/tasks/${n.taskId}`}
+              <div
                 onClick={() =>
                   setItems((xs) => xs.map((x) => (x.id === n.id ? { ...x, unread: false } : x)))
                 }
@@ -102,10 +101,13 @@ export function InboxView() {
                   <Clock className="size-3" aria-hidden />
                   {n.at}
                   {n.unread && (
-                    <span className="bg-accent size-2 rounded-full" aria-label="Unread" />
+                    <>
+                      <span className="bg-accent size-2 rounded-full" aria-hidden />
+                      <span className="sr-only">Unread</span>
+                    </>
                   )}
                 </span>
-              </Link>
+              </div>
             </li>
           );
         })}

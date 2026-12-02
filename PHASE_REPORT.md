@@ -1,5 +1,54 @@
 # Phase report
 
+## Phase 1: auth and access (complete)
+
+### Built
+
+- **Accounts (§1.4)**: invite-only (public sign-up disabled), invitation links that work once
+  for 7 days (only a hash is stored), email/password with Argon2id, account lockout after 5
+  failures in 15 minutes, password reset that signs you out everywhere, Google and Microsoft
+  SSO when configured (an SSO login links to an existing account only on a provider-verified
+  email, and creates an account only from a pending invitation), TOTP two-factor with recovery
+  codes, required 2FA per role or for restricted-workspace members, email-domain allow-list,
+  session list with per-device and "everywhere" sign-out. Logins, logouts and security
+  changes are audited.
+- **Access model (§1.1–1.3, §2.1)**: org roles, workspace roles and the reporting line are
+  separate. One policy module (`can()`) plus database filters applied inside every query.
+  Restricted workspaces are invisible to non-members, Admins included; missing, malformed
+  and inaccessible ids all give the same 404 page and status.
+- **Real data**: sidebar workspaces and projects, project table and board, task pages, My
+  Tasks and command-palette search all read from the database, filtered by access.
+- **Admin settings**: users (invite, role, reporting manager with loop prevention,
+  deactivate/reactivate per §1.5, last Super Admin protected), workspaces (create, members,
+  roles; restricted membership Super Admin only; removal clean-up per §2.4 so far), security
+  settings (Super Admin).
+- **Seed**: same people, projects and tasks as the approved designs, one demo user per role,
+  `--reset` for repeatable test runs.
+
+### Exit criteria
+
+| Criterion                                                  | Status                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Permission matrix tests pass for every role and visibility | Passing: 3 org roles × 4 workspace roles (incl. non-member) × 3 visibilities, plus guests, deactivated and another org; each case checked against the spec table, `can()`, the DB filters and the page queries. A deliberately broken filter made it fail. |
+| All CI checks green locally                                | Passing (see counts below)                                                                                                                                                                                                                                 |
+
+### Tests
+
+- Unit 81, integration 30 (auth 12, admin 9, permission matrix 5 groups, event flow 4),
+  end-to-end 35 (including invite → accept → 2FA → sign in with a code → deactivation ends
+  the session).
+- Speed (signed in, 5 runs per page): LCP 0.61–0.81 s, CLS 0, accessibility 100 on all 10
+  pages; first-screen JS 168–174 KB.
+
+### Not done in phase 1 (and where it goes)
+
+- Email delivery provider (console transport for now, D13). Needed before go-live.
+- §2.4 removal: closing live realtime subscriptions and cleaning notifications, favourites
+  and recents arrive with phases 3–4, where those features exist.
+- Status changes and timers persist from phases 2 and 5 (D17).
+- Screens still on sample data, clearly labelled: inbox, needs attention, timesheet,
+  dashboard, time-tracking settings.
+
 ## Phase 0: design and foundations (in progress)
 
 ### Built
@@ -23,7 +72,7 @@
 
 | Criterion                                                                  | Status                                              |
 | -------------------------------------------------------------------------- | --------------------------------------------------- |
-| Phase-0 screens approved by [COMPANY]                                      | **Waiting for review**                              |
+| Phase-0 screens approved by [COMPANY]                                      | Approved (2 Dec 2026)                               |
 | Accessibility passes on all screens (axe, light + dark, desktop + phone)   | Passing                                             |
 | Speed budgets pass (LCP < 2 s, CLS < 0.1, JS ≤ 200 KB)                     | Passing: LCP ≈ 0.77 s, CLS 0, JS 166–175 KB         |
 | Health checks pass                                                         | Passing (web, realtime, worker; also in containers) |

@@ -20,6 +20,7 @@ env:
   DATABASE_URL: postgresql://app:app@localhost:5432/taskmgmt
   REDIS_URL: redis://localhost:6379
   REALTIME_SECRET: ci-only-secret
+  BETTER_AUTH_SECRET: ci-only-auth-secret-not-for-production
   NEXT_TELEMETRY_DISABLED: 1
 
 jobs:
@@ -117,7 +118,18 @@ jobs:
     name: End-to-end and accessibility
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: taskmgmt }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U app" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -127,6 +139,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: next-build, path: .next }
       - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm db:deploy
+      # Global setup resets the demo seed and signs in each demo role through the real API.
       - run: pnpm test:e2e
         env: { CI: "true" }
       - uses: actions/upload-artifact@v4
@@ -137,7 +151,18 @@ jobs:
     name: Speed budgets
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: taskmgmt }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U app" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -147,12 +172,20 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: next-build, path: .next }
       - run: pnpm exec playwright install --with-deps chromium
-      - name: First-screen JavaScript ≤ 200 KB gzip
+      - run: pnpm db:deploy
+      - run: pnpm db:seed --reset
+      - name: Start the app and sign in for measurement
         run: |
-          pnpm start --port 3000 & npx --yes wait-on http://localhost:3000/api/health
-          node scripts/check-js-budget.mjs
-      - name: Lighthouse (LCP, CLS, TBT, accessibility)
+          APP_URL=http://localhost:3200 PORT=3200 pnpm start > /tmp/app.log 2>&1 &
+          npx --yes wait-on http://localhost:3200/api/health
+          PERF_BASE_URL=http://localhost:3200 node scripts/perf-prep.mjs
+      - name: First-screen JavaScript ≤ 200 KB gzip
+        run: node scripts/check-js-budget.mjs
+      - name: Lighthouse, signed-in pages (LCP, CLS, TBT, accessibility)
         run: pnpm exec lhci autorun
+      - name: Lighthouse, signed-out pages
+        run: pnpm exec lhci autorun
+        env: { LHCI_SET: public }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,41 +1,41 @@
 #!/usr/bin/env node
 /**
  * First-screen JavaScript budget (SPEC.md §12): at most 200 KB compressed per route.
- * Loads each route in Chromium, sums the gzip size of every script it fetched.
+ * Loads each route (signed in, from .lighthouseci/perf.json) and sums the gzip size of every
+ * script fetched until the network is idle. Stricter than "first screen" because background
+ * prefetches are counted too.
  */
+import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { chromium } from "@playwright/test";
 
-const BASE = process.env.BUDGET_BASE_URL ?? "http://localhost:3000";
 const LIMIT = Number(process.env.JS_BUDGET_KB ?? 200) * 1024;
-const ROUTES = [
-  "/my-tasks",
-  "/projects/p-web",
-  "/projects/p-web?view=board",
-  "/tasks/t-1",
-  "/inbox",
-  "/attention",
-  "/timesheet",
-  "/dashboard",
-  "/admin",
-  "/sign-in",
-];
+const perf = JSON.parse(readFileSync(".lighthouseci/perf.json", "utf8"));
+const url = new URL(perf.base);
+const cookies = perf.cookie.split("; ").map((c) => {
+  const i = c.indexOf("=");
+  return { name: c.slice(0, i), value: c.slice(i + 1), domain: url.hostname, path: "/" };
+});
 
 const browser = await chromium.launch();
+const context = await browser.newContext();
+await context.addCookies(cookies);
+const publicContext = await browser.newContext();
 let failed = false;
-for (const route of ROUTES) {
-  const page = await browser.newPage();
+for (const target of [...perf.urls, ...perf.publicUrls]) {
+  const page = await (perf.publicUrls.includes(target) ? publicContext : context).newPage();
   const bodies = [];
-  page.on("response", async (res) => {
+  page.on("response", (res) => {
     if (res.request().resourceType() === "script")
       bodies.push(res.body().catch(() => Buffer.alloc(0)));
   });
-  await page.goto(BASE + route, { waitUntil: "networkidle" });
+  const res = await page.goto(target, { waitUntil: "networkidle" });
   const total = (await Promise.all(bodies)).reduce((n, b) => n + gzipSync(b).length, 0);
-  const ok = total <= LIMIT;
+  const ok = total <= LIMIT && res?.status() === 200;
   failed ||= !ok;
+  const path = target.replace(perf.base, "");
   console.log(
-    `${ok ? "ok  " : "FAIL"} ${route.padEnd(28)} ${(total / 1024).toFixed(1)} KB gzip (limit ${LIMIT / 1024} KB)`,
+    `${ok ? "ok  " : "FAIL"} ${path.slice(0, 48).padEnd(48)} ${(total / 1024).toFixed(1)} KB gzip (limit ${LIMIT / 1024} KB) status ${res?.status()}`,
   );
   await page.close();
 }
