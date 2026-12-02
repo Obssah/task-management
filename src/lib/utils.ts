@@ -31,3 +31,24 @@ const shortDate = new Intl.DateTimeFormat("en-US", {
 export function formatShortDate(isoDate: string): string {
   return shortDate.format(new Date(`${isoDate}T00:00:00Z`));
 }
+
+/** "2h 30m", "2.5h", "90m", "1:30", "45" (minutes) → minutes, or null if unreadable. */
+export function parseDuration(input: string): number | null {
+  const s = input.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!s) return null;
+  if (/^\d+$/.test(s)) return Number(s);
+  const colon = /^(\d+):([0-5]\d)$/.exec(s);
+  if (colon) return Number(colon[1]) * 60 + Number(colon[2]);
+  const re = /(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|d|day|days)\b/g;
+  let total = 0;
+  let matched = "";
+  for (const m of s.matchAll(re)) {
+    const n = Number(m[1]);
+    const unit = m[2]!;
+    total += unit.startsWith("h") ? n * 60 : unit.startsWith("d") ? n * 8 * 60 : n;
+    matched += m[0];
+  }
+  return matched.replace(/\s/g, "").length === s.replace(/\s/g, "").length && total > 0
+    ? Math.round(total)
+    : null;
+}

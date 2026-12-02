@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { relayOnce } from "../src/server/outbox-relay";
+import { purgeTrash, runScheduledRecurrences } from "../src/server/tasks/service";
 
 async function main() {
   const prisma = new PrismaClient();
@@ -36,6 +37,9 @@ async function main() {
     { pattern: "15 3 * * *" },
     { name: "audit-retention" },
   );
+  // §3.4 recurring tasks created on schedule; §3.3 Trash emptied after 30 days.
+  await queue.upsertJobScheduler("recurrences", { every: 60_000 }, { name: "recurrences" });
+  await queue.upsertJobScheduler("trash-purge", { pattern: "45 3 * * *" }, { name: "trash-purge" });
 
   const worker = new Worker(
     "system",
@@ -59,6 +63,8 @@ async function main() {
         });
         return { purged };
       }
+      if (job.name === "recurrences") return { created: await runScheduledRecurrences() };
+      if (job.name === "trash-purge") return { purged: await purgeTrash() };
       throw new Error(`unknown job ${job.name}`);
     },
     { connection },

@@ -13,9 +13,9 @@ import {
   type Subject,
 } from "@/lib/auth/admin-policy";
 import { can } from "@/lib/auth/policy";
-import { DEFAULT_STATUSES } from "@/lib/domain/workflow";
 import { recordEvent } from "./audit";
 import { prisma } from "./db";
+import { createDefaultWorkflow } from "./workflow";
 import { createInvitation } from "./invitations";
 import { mailer } from "./mailer";
 import type { CurrentUser } from "./session";
@@ -273,15 +273,7 @@ export async function createWorkspace(
     return fail("Only a Super Admin can create restricted workspaces.");
   const ws = await prisma.$transaction(async (tx) => {
     const w = await tx.workspace.create({ data: { orgId: actor.orgId, name: clean, visibility } });
-    await tx.status.createMany({
-      data: DEFAULT_STATUSES.map((s, i) => ({
-        orgId: actor.orgId,
-        workspaceId: w.id,
-        name: s.name,
-        category: s.category,
-        position: i,
-      })),
-    });
+    await createDefaultWorkflow(tx, actor.orgId, w.id);
     // The creator manages it. For restricted workspaces this is the audited self-add (§2.1).
     await tx.workspaceMembership.create({
       data: { orgId: actor.orgId, workspaceId: w.id, userId: actor.id, role: "MANAGER" },

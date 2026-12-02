@@ -121,3 +121,45 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
 
 - Each project has a short key (e.g. WEB) and tasks are numbered per project (WEB-101). The
   migration that introduced them backfills existing rows before making the columns required.
+
+## D19. Optimistic updates without TanStack Query (for now)
+
+- The spec names TanStack Query for the client cache, updated by realtime patches. Pages are
+  server components; edits go through server actions with an optimistic overlay
+  (`src/components/app/store.tsx`), then a server refresh. Per-task queues and the newest
+  known version prevent a person's own quick edits from conflicting with each other.
+- TanStack Query arrives with realtime task updates (phase 4), when there is something to
+  patch the cache with. Until then it would add weight without benefit.
+
+## D20. Recurrence timing
+
+- Occurrence dates are due dates. "On schedule" creates the next occurrence at 00:00 of its
+  due day in the workspace timezone; "on completion" creates it when the current one is done.
+  The job is idempotent: the series moves to the new task in the same transaction.
+
+## D21. Search
+
+- PostgreSQL full-text search with the language-neutral `simple` dictionary (English stemming
+  would mangle Amharic and other languages), prefix matching, title weighted above
+  description. Ranked ids (top 200) come from the index; the permission filter is applied in
+  the query that loads them. `KEY-123` looks a task up directly.
+
+## D22. Trash purge keeps a scrubbed row
+
+- After 30 days a trashed task's content (title, description, checklist, labels, links,
+  field values, assignees) is erased and the row is marked purged, so time logged on it still
+  points somewhere and reads "Deleted task" (§3.3).
+
+## D23. Board drag and drop uses the browser’s native API
+
+- No drag-and-drop library (keeps the first-screen budget). Drops are accepted on any column
+  and checked against the workflow on drop; the status menu offers the same moves by keyboard.
+
+## D24. Deferred from phase 2
+
+- Images and embeds in descriptions need file uploads (attachments arrive in phase 4).
+- Workspace templates (§2.5): task and project templates are built; whole-workspace
+  templates are left for phase 9 polish.
+- Moving tasks between workspaces (§3.5) is in phase 3 by the build order.
+- Estimate changes by assignees after time is logged need approval (§5.2); until approvals
+  exist (phase 4) only a workspace manager can make that change.

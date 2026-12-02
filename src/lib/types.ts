@@ -11,12 +11,18 @@ export type Priority = "URGENT" | "HIGH" | "MEDIUM" | "LOW";
 
 export interface TaskView {
   id: string;
+  version: number;
+  parentId: string | null;
   key: string;
   title: string;
   projectId: string;
   projectName: string;
+  workspaceId: string;
   workspaceName: string;
   status: string;
+  statusId: string;
+  /** Set while PAUSED: the status it returns to (§4.2). */
+  previousStatusId: string | null;
   statusCategory: StatusCategory;
   priority: Priority;
   assignees: Person[];
@@ -24,12 +30,70 @@ export interface TaskView {
   reporterId: string;
   /** Local date (YYYY-MM-DD) in the workspace timezone, or null. */
   due: string | null;
+  startDate: string | null;
   estimateMin: number | null;
   loggedMin: number;
   labels: string[];
   subtasks: { done: number; total: number };
+  checklist: { done: number; total: number };
+  /** 0–100, manual if set, else derived from subtasks and checklist (§3.1). */
+  progress: number | null;
   comments: number;
   description: string;
+  needsReassignment: boolean;
+  recurrence: string | null;
+  /** §3.4: an earlier occurrence of this recurring task is still open. */
+  previousOccurrenceOpen: boolean;
+  archived: boolean;
+}
+
+export interface LinkedTask {
+  id: string;
+  key: string;
+  title: string;
+  status: string;
+  statusCategory: StatusCategory;
+}
+
+export interface StatusOption {
+  id: string;
+  name: string;
+  category: StatusCategory;
+}
+
+export interface CustomFieldView {
+  id: string;
+  name: string;
+  type: "TEXT" | "NUMBER" | "SELECT" | "MULTI_SELECT" | "DATE" | "PERSON" | "URL" | "CHECKBOX";
+  options: { id: string; label: string }[];
+  value: unknown;
+}
+
+export interface TaskDetail extends TaskView {
+  descriptionDoc: unknown;
+  checklistItems: { id: string; text: string; done: boolean }[];
+  subtaskList: (LinkedTask & { isRequired: boolean })[];
+  blockedBy: LinkedTask[];
+  blocking: LinkedTask[];
+  related: LinkedTask[];
+  parent: LinkedTask | null;
+  fields: CustomFieldView[];
+  /** Statuses this task may move to from its current one (§4.2). */
+  moves: StatusOption[];
+  statuses: StatusOption[];
+  members: Person[];
+  canEdit: boolean;
+  isManager: boolean;
+  reviewRequired: boolean;
+  estimateBaselineMin: number | null;
+  overrunReason: string | null;
+  blockedReason: string | null;
+  recurrenceRule: unknown;
+  recurrenceMode: "SCHEDULE" | "COMPLETION" | null;
+  dueHasTime: boolean;
+  dueTime: string | null;
+  deleted: boolean;
+  favorite: boolean;
 }
 
 export interface NavProject {
@@ -43,6 +107,14 @@ export interface NavWorkspace {
   name: string;
   visibility: "PUBLIC" | "PRIVATE" | "RESTRICTED";
   projects: NavProject[];
+  /** Workspace Manager or Admin with access: may create projects and change settings. */
+  canManage: boolean;
+}
+
+/** Allowed moves per status id, for a workspace (§4.2). */
+export interface Workflow {
+  statuses: StatusOption[];
+  moves: Record<string, string[]>;
 }
 
 export interface CurrentUserView {

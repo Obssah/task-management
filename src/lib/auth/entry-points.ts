@@ -27,7 +27,14 @@ export const ENTRY_POINTS: Record<string, Guard> = {
     policy: "projectWhere(actor) → 404; taskWhere(actor)",
   },
   "src/app/(app)/tasks/[taskId]/page.tsx": { policy: "taskWhere(actor) → 404" },
+  "src/app/(app)/trash/page.tsx": { policy: "taskWhere(actor), trashed only" },
+  "src/app/(app)/workspaces/[workspaceId]/settings/page.tsx": {
+    policy: "can(workspace.manage) else 404",
+  },
   "src/app/actions/search.ts": { policy: "taskWhere(actor)" },
+  "src/app/actions/tasks.ts": {
+    policy: "service: taskWhere(actor) + can(task.edit|task.create|workspace.manage) per call",
+  },
   "src/app/(app)/inbox/page.tsx": "sample-data",
   "src/app/(app)/gallery/page.tsx": "sample-data",
   "src/app/(app)/timesheet/page.tsx": "sample-data",

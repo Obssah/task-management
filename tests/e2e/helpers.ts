@@ -19,6 +19,7 @@ export const stateFor = (user: UserKey) => join(AUTH_DIR, `${user}.json`);
 
 export interface Fixtures {
   projects: Record<string, string>; // key → id, e.g. WEB
+  workspaces: Record<string, string>; // name → id, e.g. Product
   tasks: Record<string, string>; // task key → id, e.g. WEB-102
 }
 

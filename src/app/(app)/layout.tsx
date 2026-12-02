@@ -17,6 +17,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       }}
       workspaces={nav.workspaces}
       shared={nav.shared}
+      favorites={nav.favorites}
+      recents={nav.recents}
     >
       {children}
     </AppShell>

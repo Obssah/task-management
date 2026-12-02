@@ -23,6 +23,12 @@ const signedIn = () => {
     `/my-tasks?task=${fx.tasks["WEB-101"]}`,
     `/projects/${fx.projects.WEB}`,
     `/projects/${fx.projects.WEB}?view=board`,
+    `/projects/${fx.projects.WEB}?view=list`,
+    `/projects/${fx.projects.WEB}?view=calendar`,
+    `/projects/${fx.projects.WEB}?view=timeline`,
+    "/my-tasks?scope=assigned-by-me",
+    "/trash",
+    `/workspaces/${fx.workspaces.Product}/settings`,
     `/tasks/${fx.tasks["WEB-103"]}`,
     "/inbox",
     "/attention",
@@ -42,6 +48,8 @@ for (const scheme of ["light", "dark"] as const) {
     test.use({ colorScheme: scheme });
 
     test("signed-in screens @mobile", async ({ page }) => {
+      // One test over ~20 pages (ids exist only after global setup, so they can't be split).
+      test.setTimeout(150_000);
       for (const path of signedIn()) await check(page, path);
     });
 

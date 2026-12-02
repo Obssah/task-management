@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useState, type ReactNode } from "react";
 import { StoreProvider } from "@/components/app/store";
-import type { CurrentUserView, NavProject, NavWorkspace } from "@/lib/types";
+import type { CurrentUserView, LinkedTask, NavProject, NavWorkspace } from "@/lib/types";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 
@@ -18,11 +18,15 @@ export function AppShell({
   user,
   workspaces,
   shared,
+  favorites,
+  recents,
 }: {
   children: ReactNode;
   user: CurrentUserView;
   workspaces: NavWorkspace[];
   shared: NavProject[];
+  favorites: NavProject[];
+  recents: LinkedTask[];
 }) {
   const [drawer, setDrawer] = useState(false);
   const [drawerLoaded, setDrawerLoaded] = useState(false);
@@ -47,7 +51,13 @@ export function AppShell({
     <StoreProvider>
       <div className="flex h-dvh overflow-hidden">
         <aside className="border-border bg-bg-subtle hidden w-60 shrink-0 border-r lg:block">
-          <Sidebar user={user} workspaces={workspaces} shared={shared} />
+          <Sidebar
+            user={user}
+            workspaces={workspaces}
+            shared={shared}
+            favorites={favorites}
+            recents={recents}
+          />
         </aside>
         {drawerLoaded && (
           <MobileDrawer
@@ -56,6 +66,8 @@ export function AppShell({
             user={user}
             workspaces={workspaces}
             shared={shared}
+            favorites={favorites}
+            recents={recents}
           />
         )}
         <div className="flex min-w-0 flex-1 flex-col">

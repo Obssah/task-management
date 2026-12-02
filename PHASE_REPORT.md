@@ -1,5 +1,51 @@
 # Phase report
 
+## Phase 2: tasks (complete)
+
+### Built
+
+- **Task fields (§3.1)**: editable title, rich-text description (Tiptap, sanitised on the
+  server, rendered without raw HTML), priority, several assignees with one accountable,
+  due date with optional time, start date, estimate (baseline kept), labels, custom fields
+  (8 types), checklist, progress, recurrence, archive.
+- **Workflow (§4)** on the server: only allowed moves; reasons for Blocked, reopen and
+  restore; paused tasks return to where they came from; open blockers and required subtasks
+  stop Done (managers can override with a reason); overrun reason before review or done;
+  approval when review is required, never by the person who did the work; running timers
+  stop on pause, done and cancel. Per-workspace settings: rename and add statuses within
+  categories, remove or allow moves, review and approver, subtask depth.
+- **Subtasks and links (§3.2)**: nesting limit per workspace; blocked by / blocking with cycle
+  detection; related tasks; links never cross into or out of a restricted workspace.
+- **Views (§3.3)**: table (bulk edit), board (drag and drop), list, calendar, timeline; My
+  Tasks, Assigned by me, Overdue, Waiting on others; filters in the URL; saved and shared
+  views; favourites and recents (access-filtered); full-text search in the palette.
+- **Trash**: a parent and its subtree go and return together; a lone subtask restores to the
+  project root; content erased after 30 days, logged time kept.
+- **Templates (§2.5)**: save a task or project as a template; create from one. Structure only.
+- **Recurrence (§3.4)**: on schedule (worker job, idempotent) or on completion; fresh copies;
+  "previous occurrence still open" flag.
+- **Optimistic UI and conflicts**: edits show at once and roll back with the server's reason;
+  a stale write shows what changed with "Keep theirs" / "Apply mine"; lost connections retry
+  for 60 seconds.
+
+### Exit criteria
+
+| Criterion                         | Status                                                                                                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workflow tests pass               | Passing: 104 unit (domain) and 51 integration tests covering every §4 rule against the database                                                               |
+| Search and views obey permissions | Passing: permission matrix includes search; palette never returns restricted tasks to non-members (e2e); favourites, recents and Trash are filtered by access |
+
+### Bugs found and fixed during the phase
+
+- A person's own quick edits conflicted with each other (second edit carried an old version).
+- `duplicateTask` would have copied an arbitrary visible task when given a malformed id.
+- Board drops were lost when dragged faster than React re-rendered.
+- Several accessible-name mismatches (assignee button, inline edits, calendar cells).
+- The calendar view painted its content late (LCP ≈ 3.6 s) because it rendered only in the
+  browser; it now renders on the server (0.62–0.83 s).
+- Leaving or reloading the page while a save was still in flight dropped the save; the
+  browser now asks first while any save is pending.
+
 ## Phase 1: auth and access (complete)
 
 ### Built

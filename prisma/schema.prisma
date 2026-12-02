@@ -57,6 +57,41 @@ enum AuditSource {
   SYSTEM
 }
 
+enum ApproverMode {
+  REPORTER
+  MANAGER
+  EITHER
+}
+
+enum RecurrenceMode {
+  /// Next occurrence is created on schedule by a job.
+  SCHEDULE
+  /// Next occurrence is created when the current one is completed.
+  COMPLETION
+}
+
+enum CustomFieldType {
+  TEXT
+  NUMBER
+  SELECT
+  MULTI_SELECT
+  DATE
+  PERSON
+  URL
+  CHECKBOX
+}
+
+enum TemplateKind {
+  TASK
+  PROJECT
+  WORKSPACE
+}
+
+enum FavoriteKind {
+  PROJECT
+  TASK
+}
+
 enum OutboxStatus {
   PENDING
   SENT
@@ -117,18 +152,27 @@ model User {
 }
 
 model Workspace {
-  id         String              @id @default(uuid()) @db.Uuid
-  orgId      String              @map("org_id") @db.Uuid
-  name       String
-  visibility WorkspaceVisibility @default(PUBLIC)
-  timezone   String              @default("UTC")
-  createdAt  DateTime            @default(now()) @map("created_at")
-  archivedAt DateTime?           @map("archived_at")
+  id              String              @id @default(uuid()) @db.Uuid
+  orgId           String              @map("org_id") @db.Uuid
+  name            String
+  visibility      WorkspaceVisibility @default(PUBLIC)
+  timezone        String              @default("UTC")
+  /// §4.3: completion from REVIEW needs approval; moving straight from ACTIVE to DONE is refused.
+  reviewRequired  Boolean             @default(false) @map("review_required")
+  approverMode    ApproverMode        @default(EITHER) @map("approver_mode")
+  /// §3.2: subtask nesting limit (default 5, admin may raise to 10).
+  maxSubtaskDepth Int                 @default(5) @map("max_subtask_depth")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  archivedAt      DateTime?           @map("archived_at")
 
-  org         Organization          @relation(fields: [orgId], references: [id])
-  memberships WorkspaceMembership[]
-  projects    Project[]
-  statuses    Status[]
+  org          Organization          @relation(fields: [orgId], references: [id])
+  memberships  WorkspaceMembership[]
+  projects     Project[]
+  statuses     Status[]
+  statusMoves  StatusMove[]
+  labels       Label[]
+  customFields CustomField[]
+  templates    Template[]
 
   @@index([orgId, visibility])
   @@map("workspaces")
@@ -178,47 +222,84 @@ model Status {
   category    StatusCategory
   position    Int
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  workspace Workspace    @relation(fields: [workspaceId], references: [id])
   tasks     Task[]
+  movesFrom StatusMove[] @relation("MoveFrom")
+  movesTo   StatusMove[] @relation("MoveTo")
 
   @@unique([workspaceId, name])
   @@map("statuses")
 }
 
 model Task {
-  id                    String    @id @default(uuid()) @db.Uuid
-  orgId                 String    @map("org_id") @db.Uuid
-  projectId             String    @map("project_id") @db.Uuid
-  parentId              String?   @map("parent_id") @db.Uuid
+  id                    String                   @id @default(uuid()) @db.Uuid
+  orgId                 String                   @map("org_id") @db.Uuid
+  projectId             String                   @map("project_id") @db.Uuid
+  parentId              String?                  @map("parent_id") @db.Uuid
   number                Int
   title                 String
   description           Json?
-  statusId              String    @map("status_id") @db.Uuid
-  previousStatusId      String?   @map("previous_status_id") @db.Uuid
-  priority              Priority  @default(MEDIUM)
-  reporterId            String    @map("reporter_id") @db.Uuid
-  accountableAssigneeId String?   @map("accountable_assignee_id") @db.Uuid
-  startDate             DateTime? @map("start_date")
-  dueAt                 DateTime? @map("due_at")
-  dueHasTime            Boolean   @default(false) @map("due_has_time")
-  estimateBaselineMin   Int?      @map("estimate_baseline_min")
-  estimateCurrentMin    Int?      @map("estimate_current_min")
-  cycle                 Int       @default(1)
+  /// Plain text of the description, kept in sync on write; used by search and previews.
+  descriptionText       String                   @default("") @map("description_text")
+  statusId              String                   @map("status_id") @db.Uuid
+  previousStatusId      String?                  @map("previous_status_id") @db.Uuid
+  priority              Priority                 @default(MEDIUM)
+  reporterId            String                   @map("reporter_id") @db.Uuid
+  accountableAssigneeId String?                  @map("accountable_assignee_id") @db.Uuid
+  startDate             DateTime?                @map("start_date")
+  dueAt                 DateTime?                @map("due_at")
+  dueHasTime            Boolean                  @default(false) @map("due_has_time")
+  estimateBaselineMin   Int?                     @map("estimate_baseline_min")
+  estimateCurrentMin    Int?                     @map("estimate_current_min")
+  cycle                 Int                      @default(1)
+  /// §3.2: a subtask that must be finished before its parent can be done (§4.3).
+  isRequired            Boolean                  @default(true) @map("is_required")
+  /// §3.1: progress is derived from subtasks and checklist unless set manually.
+  progressManual        Int?                     @map("progress_manual")
+  blockedReason         String?                  @map("blocked_reason")
+  /// §5.5: required before REVIEW or DONE when over estimate.
+  overrunReason         String?                  @map("overrun_reason")
+  /// §3.4: { freq: "DAILY"|"WEEKLY"|"MONTHLY", interval: n, weekdays?: number[], monthDay?: n }
+  recurrenceRule        Json?                    @map("recurrence_rule")
+  recurrenceMode        RecurrenceMode?          @map("recurrence_mode")
+  /// Every occurrence of a recurring task shares the series id (the first task's id).
+  recurrenceSeriesId    String?                  @map("recurrence_series_id") @db.Uuid
+  nextOccurrenceAt      DateTime?                @map("next_occurrence_at")
+  firstActiveAt         DateTime?                @map("first_active_at")
+  completedAt           DateTime?                @map("completed_at")
+  /// A parent and its subtree are trashed and restored together (§3.2).
+  deletedBatchId        String?                  @map("deleted_batch_id") @db.Uuid
+  archivedAt            DateTime?                @map("archived_at")
+  /// §3.3: after 30 days in Trash the content is erased; the row stays so logged time can
+  /// still point at it, shown as "Deleted task".
+  purgedAt              DateTime?                @map("purged_at")
+  /// Full-text search, maintained by a trigger (see migration).
+  searchVector          Unsupported("tsvector")? @map("search_vector")
   /// §1.5 / §2.4: set when the accountable assignee was deactivated or lost access.
-  needsReassignment     Boolean   @default(false) @map("needs_reassignment")
-  version               Int       @default(1)
-  createdAt             DateTime  @default(now()) @map("created_at")
-  updatedAt             DateTime  @updatedAt @map("updated_at")
-  deletedAt             DateTime? @map("deleted_at")
+  needsReassignment     Boolean                  @default(false) @map("needs_reassignment")
+  version               Int                      @default(1)
+  createdAt             DateTime                 @default(now()) @map("created_at")
+  updatedAt             DateTime                 @updatedAt @map("updated_at")
+  deletedAt             DateTime?                @map("deleted_at")
 
-  project     Project        @relation(fields: [projectId], references: [id])
-  parent      Task?          @relation("Subtasks", fields: [parentId], references: [id])
-  subtasks    Task[]         @relation("Subtasks")
-  status      Status         @relation(fields: [statusId], references: [id])
+  project     Project          @relation(fields: [projectId], references: [id])
+  parent      Task?            @relation("Subtasks", fields: [parentId], references: [id])
+  subtasks    Task[]           @relation("Subtasks")
+  status      Status           @relation(fields: [statusId], references: [id])
   assignees   TaskAssignee[]
   timeEntries TimeEntry[]
+  labels      TaskLabel[]
+  checklist   ChecklistItem[]
+  blocking    TaskDependency[] @relation("Blocking")
+  blockedBy   TaskDependency[] @relation("Blocked")
+  relatedFrom TaskRelation[]   @relation("RelatedA")
+  relatedTo   TaskRelation[]   @relation("RelatedB")
+  fieldValues TaskFieldValue[]
 
   @@unique([projectId, number])
+  @@index([searchVector], type: Gin)
+  @@index([deletedAt])
+  @@index([recurrenceMode, nextOccurrenceAt])
   @@index([projectId, statusId])
   @@index([accountableAssigneeId, dueAt])
   @@index([parentId])
@@ -419,4 +500,181 @@ model ProjectGuest {
   @@id([projectId, userId])
   @@index([userId])
   @@map("project_guests")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2: workflow, task details, custom fields, templates, views
+
+/// §4.2: allowed moves per workspace. Managers may remove moves; categories stay fixed.
+model StatusMove {
+  id           String @id @default(uuid()) @db.Uuid
+  orgId        String @map("org_id") @db.Uuid
+  workspaceId  String @map("workspace_id") @db.Uuid
+  fromStatusId String @map("from_status_id") @db.Uuid
+  toStatusId   String @map("to_status_id") @db.Uuid
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  from      Status    @relation("MoveFrom", fields: [fromStatusId], references: [id], onDelete: Cascade)
+  to        Status    @relation("MoveTo", fields: [toStatusId], references: [id], onDelete: Cascade)
+
+  @@unique([fromStatusId, toStatusId])
+  @@index([workspaceId])
+  @@map("status_moves")
+}
+
+model Label {
+  id          String @id @default(uuid()) @db.Uuid
+  orgId       String @map("org_id") @db.Uuid
+  workspaceId String @map("workspace_id") @db.Uuid
+  name        String
+
+  workspace Workspace   @relation(fields: [workspaceId], references: [id])
+  tasks     TaskLabel[]
+
+  @@unique([workspaceId, name])
+  @@map("labels")
+}
+
+model TaskLabel {
+  orgId   String @map("org_id") @db.Uuid
+  taskId  String @map("task_id") @db.Uuid
+  labelId String @map("label_id") @db.Uuid
+
+  task  Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  label Label @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, labelId])
+  @@index([labelId])
+  @@map("task_labels")
+}
+
+model ChecklistItem {
+  id       String  @id @default(uuid()) @db.Uuid
+  orgId    String  @map("org_id") @db.Uuid
+  taskId   String  @map("task_id") @db.Uuid
+  text     String
+  done     Boolean @default(false)
+  position Int
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, position])
+  @@map("checklist_items")
+}
+
+/// "blocking" must be finished before "blocked" can be done (§4.3). No cycles.
+model TaskDependency {
+  id             String @id @default(uuid()) @db.Uuid
+  orgId          String @map("org_id") @db.Uuid
+  blockingTaskId String @map("blocking_task_id") @db.Uuid
+  blockedTaskId  String @map("blocked_task_id") @db.Uuid
+
+  blocking Task @relation("Blocking", fields: [blockingTaskId], references: [id], onDelete: Cascade)
+  blocked  Task @relation("Blocked", fields: [blockedTaskId], references: [id], onDelete: Cascade)
+
+  @@unique([blockingTaskId, blockedTaskId])
+  @@index([blockedTaskId])
+  @@map("task_dependencies")
+}
+
+/// Undirected "related to" link, stored once with taskAId < taskBId.
+model TaskRelation {
+  orgId   String @map("org_id") @db.Uuid
+  taskAId String @map("task_a_id") @db.Uuid
+  taskBId String @map("task_b_id") @db.Uuid
+
+  taskA Task @relation("RelatedA", fields: [taskAId], references: [id], onDelete: Cascade)
+  taskB Task @relation("RelatedB", fields: [taskBId], references: [id], onDelete: Cascade)
+
+  @@id([taskAId, taskBId])
+  @@index([taskBId])
+  @@map("task_relations")
+}
+
+model CustomField {
+  id          String          @id @default(uuid()) @db.Uuid
+  orgId       String          @map("org_id") @db.Uuid
+  workspaceId String          @map("workspace_id") @db.Uuid
+  name        String
+  type        CustomFieldType
+  /// SELECT / MULTI_SELECT choices: [{ id, label }]
+  options     Json            @default("[]")
+  position    Int
+  archivedAt  DateTime?       @map("archived_at")
+
+  workspace Workspace        @relation(fields: [workspaceId], references: [id])
+  values    TaskFieldValue[]
+
+  @@unique([workspaceId, name])
+  @@map("custom_fields")
+}
+
+model TaskFieldValue {
+  orgId   String @map("org_id") @db.Uuid
+  taskId  String @map("task_id") @db.Uuid
+  fieldId String @map("field_id") @db.Uuid
+  value   Json
+
+  task  Task        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  field CustomField @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, fieldId])
+  @@index([fieldId])
+  @@map("task_field_values")
+}
+
+/// §2.5: copies structure only, never members, time or history.
+model Template {
+  id          String       @id @default(uuid()) @db.Uuid
+  orgId       String       @map("org_id") @db.Uuid
+  workspaceId String       @map("workspace_id") @db.Uuid
+  kind        TemplateKind
+  name        String
+  payload     Json
+  createdById String       @map("created_by_id") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@index([workspaceId, kind])
+  @@map("templates")
+}
+
+/// §3.3: saved, optionally shared views. A shared view never shows more than the viewer's own access.
+model SavedView {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  projectId String?  @map("project_id") @db.Uuid
+  name      String
+  /// { layout, filters, sort, group }
+  config    Json
+  shared    Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([ownerId])
+  @@index([projectId, shared])
+  @@map("saved_views")
+}
+
+model Favorite {
+  orgId     String       @map("org_id") @db.Uuid
+  userId    String       @map("user_id") @db.Uuid
+  kind      FavoriteKind
+  targetId  String       @map("target_id") @db.Uuid
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  @@id([userId, kind, targetId])
+  @@map("favorites")
+}
+
+model RecentTask {
+  orgId     String   @map("org_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  taskId    String   @map("task_id") @db.Uuid
+  visitedAt DateTime @default(now()) @map("visited_at")
+
+  @@id([userId, taskId])
+  @@index([userId, visitedAt])
+  @@map("recent_tasks")
 }

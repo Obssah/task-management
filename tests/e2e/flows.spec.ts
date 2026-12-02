@@ -25,7 +25,7 @@ test.describe("core flows (signed in as Admin)", () => {
     await expect(page).toHaveURL(new RegExp(`/projects/${fx.projects.WEB}$`));
   });
 
-  test("status change offers only allowed moves and can be undone", async ({ page }) => {
+  test("status change offers only allowed moves and is saved", async ({ page }) => {
     await page.goto(`/tasks/${fixtures().tasks["WEB-102"]}`);
     await page.getByRole("button", { name: /Status: To do/ }).click();
     const menu = page.getByRole("menu");
@@ -38,7 +38,11 @@ test.describe("core flows (signed in as Admin)", () => {
     ]);
     await menu.getByRole("menuitem", { name: "In progress" }).click();
     await expect(page.getByRole("button", { name: /Status: In progress/ })).toBeVisible();
-    await page.getByRole("button", { name: "Undo" }).click();
+    // Saved on the server: it survives a reload. Then move it back through the workflow.
+    await expect(page.getByText(/moved to In progress/)).toBeVisible();
+    await page.reload();
+    await page.getByRole("button", { name: /Status: In progress/ }).click();
+    await page.getByRole("menu").getByRole("menuitem", { name: "To do" }).click();
     await expect(page.getByRole("button", { name: /Status: To do/ })).toBeVisible();
   });
 

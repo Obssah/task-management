@@ -8,24 +8,14 @@
  *
  * All demo users share the password in DEMO_PASSWORD. Refuses to run in production.
  */
-import { PrismaClient, type Priority, type StatusCategory } from "@prisma/client";
+import { PrismaClient, type Priority } from "@prisma/client";
 import { hashPassword } from "../src/server/passwords";
+import { createDefaultWorkflow } from "../src/server/workflow";
 
 export const DEMO_ORG_ID = "00000000-0000-4000-8000-000000000001";
 export const DEMO_PASSWORD = "demo-password-123";
 
 const prisma = new PrismaClient();
-
-const STATUSES: Array<[string, StatusCategory]> = [
-  ["Backlog", "NOT_STARTED"],
-  ["To do", "NOT_STARTED"],
-  ["In progress", "ACTIVE"],
-  ["In review", "REVIEW"],
-  ["Blocked", "PAUSED"],
-  ["On hold", "PAUSED"],
-  ["Done", "DONE"],
-  ["Cancelled", "CANCELLED"],
-];
 
 const USERS = [
   {
@@ -245,11 +235,20 @@ async function reset() {
   // Children first. The audit log is append-only and the demo org writes none during seeding.
   await prisma.timeEntry.deleteMany({ where: { orgId: org } });
   await prisma.taskAssignee.deleteMany({ where: { orgId: org } });
-  await prisma.task.deleteMany({ where: { orgId: org, parentId: { not: null } } });
+  await prisma.favorite.deleteMany({ where: { orgId: org } });
+  await prisma.recentTask.deleteMany({ where: { orgId: org } });
+  await prisma.savedView.deleteMany({ where: { orgId: org } });
+  // Subtasks can nest several levels: unlink parents, then delete (labels, checklist,
+  // dependencies, relations and field values cascade).
+  await prisma.task.updateMany({ where: { orgId: org }, data: { parentId: null } });
   await prisma.task.deleteMany({ where: { orgId: org } });
   await prisma.projectGuest.deleteMany({ where: { orgId: org } });
   await prisma.project.deleteMany({ where: { orgId: org } });
+  await prisma.statusMove.deleteMany({ where: { orgId: org } });
   await prisma.status.deleteMany({ where: { orgId: org } });
+  await prisma.label.deleteMany({ where: { orgId: org } });
+  await prisma.customField.deleteMany({ where: { orgId: org } });
+  await prisma.template.deleteMany({ where: { orgId: org } });
   await prisma.workspaceMembership.deleteMany({ where: { orgId: org } });
   await prisma.workspace.deleteMany({ where: { orgId: org } });
   await prisma.invitation.deleteMany({ where: { orgId: org } });
@@ -322,14 +321,7 @@ async function main() {
             timezone: "Africa/Addis_Ababa",
           },
         });
-        const statuses: Record<string, string> = {};
-        for (const [i, [name, category]] of STATUSES.entries()) {
-          statuses[name] = (
-            await tx.status.create({
-              data: { orgId: DEMO_ORG_ID, workspaceId: ws.id, name, category, position: i },
-            })
-          ).id;
-        }
+        const statuses = await createDefaultWorkflow(tx, DEMO_ORG_ID, ws.id);
         await tx.workspaceMembership.createMany({
           data: Object.entries(w.members).map(([k, role]) => ({
             orgId: DEMO_ORG_ID,

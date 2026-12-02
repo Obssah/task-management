@@ -32,6 +32,10 @@ export default async function globalSetup(config: FullConfig) {
     where: { orgId: DEMO_ORG_ID },
     select: { id: true, key: true },
   });
+  const workspaces = await prisma.workspace.findMany({
+    where: { orgId: DEMO_ORG_ID },
+    select: { id: true, name: true },
+  });
   const tasks = await prisma.task.findMany({
     where: { orgId: DEMO_ORG_ID },
     select: { id: true, number: true, project: { select: { key: true } } },
@@ -39,6 +43,7 @@ export default async function globalSetup(config: FullConfig) {
   await prisma.$disconnect();
   const fx: Fixtures = {
     projects: Object.fromEntries(projects.map((p) => [p.key, p.id])),
+    workspaces: Object.fromEntries(workspaces.map((w) => [w.name, w.id])),
     tasks: Object.fromEntries(tasks.map((t) => [`${t.project.key}-${t.number}`, t.id])),
   };
   writeFileSync(join(AUTH_DIR, "fixtures.json"), JSON.stringify(fx, null, 2));

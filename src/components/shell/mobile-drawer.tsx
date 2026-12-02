@@ -1,7 +1,7 @@
 "use client";
 
 import * as D from "@radix-ui/react-dialog";
-import type { CurrentUserView, NavProject, NavWorkspace } from "@/lib/types";
+import type { CurrentUserView, LinkedTask, NavProject, NavWorkspace } from "@/lib/types";
 import { Sidebar } from "./sidebar";
 
 /** Navigation drawer for phones. Loaded the first time it opens (see app-shell.tsx). */
@@ -11,12 +11,16 @@ export default function MobileDrawer({
   user,
   workspaces,
   shared,
+  favorites,
+  recents,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   user: CurrentUserView;
   workspaces: NavWorkspace[];
   shared: NavProject[];
+  favorites: NavProject[];
+  recents: LinkedTask[];
 }) {
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
@@ -29,6 +33,8 @@ export default function MobileDrawer({
             user={user}
             workspaces={workspaces}
             shared={shared}
+            favorites={favorites}
+            recents={recents}
             onNavigate={() => onOpenChange(false)}
           />
         </D.Content>
