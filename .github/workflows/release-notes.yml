@@ -1,0 +1,22 @@
+# Release notes from Conventional Commits on each tag (SPEC.md §13.7).
+name: Release notes
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Create GitHub release with generated notes and migration list
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          prev=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || git rev-list --max-parents=0 HEAD)
+          migrations=$(git diff --name-only "$prev" HEAD -- prisma/migrations | grep migration.sql || echo "none")
+          gh release create "$GITHUB_REF_NAME" --generate-notes --notes "Migrations in this release: ${migrations}"

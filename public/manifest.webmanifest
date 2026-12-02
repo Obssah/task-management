@@ -1,0 +1,9 @@
+{
+  "name": "Tasks",
+  "short_name": "Tasks",
+  "start_url": "/my-tasks",
+  "display": "standalone",
+  "background_color": "white",
+  "theme_color": "white",
+  "icons": []
+}

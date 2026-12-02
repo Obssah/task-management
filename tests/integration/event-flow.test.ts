@@ -1,0 +1,153 @@
+/**
+ * Phase 0b exit criterion: an audited event travels to a subscribed client.
+ * Needs PostgreSQL (DATABASE_URL) and Redis (REDIS_URL).
+ */
+import { randomUUID } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import { PrismaClient } from "@prisma/client";
+import { Redis } from "ioredis";
+import { io as connect, type Socket } from "socket.io-client";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { recordEvent } from "@/server/audit";
+import { relayOnce } from "@/server/outbox-relay";
+import { createRealtimeServer } from "@/server/realtime-server";
+import { signRealtimeToken } from "@/server/realtime-token";
+
+const SECRET = "test-secret";
+const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
+const prisma = new PrismaClient();
+const redis = new Redis(redisUrl);
+let rt: Awaited<ReturnType<typeof createRealtimeServer>>;
+let url: string;
+
+beforeAll(async () => {
+  rt = await createRealtimeServer({ redisUrl, secret: SECRET, corsOrigin: "*" });
+  await new Promise<void>((r) => rt.http.listen(0, r));
+  url = `http://localhost:${(rt.http.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await rt.close();
+  redis.disconnect();
+  await prisma.$disconnect();
+});
+
+function client(token: string): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const s = connect(url, { auth: { token }, transports: ["websocket"], reconnection: false });
+    s.on("connect", () => resolve(s));
+    s.on("connect_error", (e) => reject(e));
+  });
+}
+
+describe("audited event → outbox → realtime client", () => {
+  it("refuses a connection without a valid token", async () => {
+    await expect(client("not-a-token")).rejects.toThrow("unauthorized");
+    await expect(client(signRealtimeToken("u", "wrong-secret"))).rejects.toThrow("unauthorized");
+  });
+
+  it("delivers an event to the recipient only", async () => {
+    const recipient = randomUUID();
+    const bystander = randomUUID();
+    const a = await client(signRealtimeToken(recipient, SECRET));
+    const b = await client(signRealtimeToken(bystander, SECRET));
+    const bystanderGot: unknown[] = [];
+    b.on("event", (e) => bystanderGot.push(e));
+
+    const received = new Promise<{ id: string; action: string }>((resolve) =>
+      a.on("event", resolve),
+    );
+
+    const audit = await prisma.$transaction((tx) =>
+      recordEvent(tx, {
+        orgId: randomUUID(),
+        actorId: randomUUID(),
+        action: "task.status_changed",
+        entityType: "task",
+        entityId: randomUUID(),
+        changes: { from: "To do", to: "In progress" },
+        source: "WEB",
+        notify: [recipient],
+      }),
+    );
+
+    // Drain the outbox until our row is sent (other rows may exist from earlier runs).
+    for (let i = 0; i < 20 && (await relayOnce(prisma, redis)) > 0; i++);
+
+    const event = await received;
+    expect(event).toMatchObject({ id: audit.id, action: "task.status_changed" });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(bystanderGot).toHaveLength(0);
+
+    const stored = await prisma.auditLog.findUnique({ where: { id: audit.id } });
+    expect(stored?.action).toBe("task.status_changed");
+    a.close();
+    b.close();
+  });
+
+  it("audit log refuses updates", async () => {
+    const row = await prisma.auditLog.create({
+      data: {
+        orgId: randomUUID(),
+        action: "x",
+        entityType: "t",
+        entityId: randomUUID(),
+        source: "SYSTEM",
+      },
+    });
+    await expect(
+      prisma.auditLog.update({ where: { id: row.id }, data: { action: "y" } }),
+    ).rejects.toThrow(/append-only/);
+  });
+
+  it("allows only one running timer per user", async () => {
+    const org = await prisma.organization.create({ data: { name: `t-${randomUUID()}` } });
+    const user = await prisma.user.create({
+      data: { orgId: org.id, email: `${randomUUID()}@x.test`, name: "T" },
+    });
+    const ws = await prisma.workspace.create({ data: { orgId: org.id, name: "W" } });
+    const status = await prisma.status.create({
+      data: {
+        orgId: org.id,
+        workspaceId: ws.id,
+        name: "In progress",
+        category: "ACTIVE",
+        position: 0,
+      },
+    });
+    const project = await prisma.project.create({
+      data: { orgId: org.id, workspaceId: ws.id, name: "P" },
+    });
+    const mk = () =>
+      prisma.task.create({
+        data: {
+          orgId: org.id,
+          projectId: project.id,
+          title: "T",
+          statusId: status.id,
+          reporterId: user.id,
+        },
+      });
+    const [t1, t2] = [await mk(), await mk()];
+    const entry = (taskId: string) => ({
+      orgId: org.id,
+      userId: user.id,
+      taskId,
+      startedAt: new Date(),
+      source: "TIMER" as const,
+      timezone: "UTC",
+    });
+
+    await prisma.timeEntry.create({ data: entry(t1.id) });
+    // Two tabs racing: the second open segment for the same user must fail at the database.
+    await expect(prisma.timeEntry.create({ data: entry(t2.id) })).rejects.toThrow(
+      /Unique constraint/,
+    );
+    // A paused/stopped segment (with an end) does not block a new running one.
+    await prisma.timeEntry.updateMany({
+      where: { userId: user.id },
+      data: { endedAt: new Date(Date.now() + 1000) },
+    });
+    await expect(prisma.timeEntry.create({ data: entry(t2.id) })).resolves.toBeTruthy();
+  });
+});

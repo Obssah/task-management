@@ -1,0 +1,74 @@
+"use client";
+
+import { Kanban, Plus, Table2 } from "lucide-react";
+import Link from "next/link";
+import { useStore } from "@/components/app/store";
+import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/misc";
+import { cn } from "@/lib/utils";
+import { TaskBoard } from "./task-board";
+import { TaskDetail } from "./task-detail";
+import { TaskTable } from "./task-table";
+
+export function ProjectView({
+  projectId,
+  title,
+  view,
+  selected,
+}: {
+  projectId: string;
+  title: string;
+  view: "table" | "board";
+  selected?: string;
+}) {
+  const { tasks } = useStore();
+  const projectTasks = tasks.filter((t) => t.projectId === projectId);
+  const base = `/projects/${projectId}${view === "board" ? "?view=board" : ""}`;
+  const hrefFor = (id: string) => `${base}${base.includes("?") ? "&" : "?"}task=${id}`;
+  const selectedTask = projectTasks.find((t) => t.id === selected);
+
+  const tab = (v: "table" | "board", label: string, Icon: typeof Table2) => (
+    <Link
+      href={v === "board" ? `/projects/${projectId}?view=board` : `/projects/${projectId}`}
+      aria-current={view === v ? "page" : undefined}
+      className={cn(
+        "text-fg-muted hover:bg-bg-hover inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-sm",
+        view === v && "bg-bg-hover text-fg font-medium",
+      )}
+    >
+      <Icon className="size-4" aria-hidden /> {label}
+    </Link>
+  );
+
+  return (
+    <div className="relative flex h-full min-h-0">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <PageHeader
+          title={title}
+          meta={`${projectTasks.length} tasks`}
+          actions={
+            <Button variant="primary" size="sm">
+              <Plus /> New task
+            </Button>
+          }
+        />
+        <div className="border-border flex h-10 items-center gap-1 border-b px-4 sm:px-6">
+          {tab("table", "Table", Table2)}
+          {tab("board", "Board", Kanban)}
+        </div>
+        <div className="min-h-0 flex-1 overflow-auto">
+          {view === "board" ? (
+            <TaskBoard tasks={projectTasks} hrefFor={hrefFor} />
+          ) : (
+            <TaskTable tasks={projectTasks} hrefFor={hrefFor} selectedId={selected} />
+          )}
+        </div>
+      </div>
+      {selectedTask && (
+        <div className="border-border bg-bg shadow-float absolute inset-0 z-20 border-l sm:left-auto sm:w-[min(560px,90%)] xl:static xl:w-[480px] xl:shadow-none">
+          <TaskDetail task={selectedTask} mode="panel" closeHref={base} />
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,191 @@
+@import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
+ * Design tokens (SPEC.md UI/UX). Components use only these, never raw values.
+ * Light and dark are two token sets; both meet WCAG AA for text.
+ */
+:root {
+  --bg: oklch(0.995 0 0);
+  --bg-subtle: oklch(0.975 0.002 260);
+  --bg-muted: oklch(0.955 0.003 260);
+  --bg-hover: oklch(0.945 0.004 260);
+  --bg-elevated: oklch(1 0 0);
+  --fg: oklch(0.21 0.01 260);
+  --fg-muted: oklch(0.45 0.012 260);
+  --fg-subtle: oklch(0.5 0.012 260);
+  --border: oklch(0.91 0.004 260);
+  --border-strong: oklch(0.85 0.006 260);
+  --ring: oklch(0.55 0.2 264);
+
+  --accent: oklch(0.5 0.21 264);
+  --accent-hover: oklch(0.45 0.21 264);
+  --accent-text: oklch(0.48 0.21 264);
+  --accent-fg: oklch(0.99 0 0);
+  --accent-subtle: oklch(0.95 0.03 264);
+
+  --success: oklch(0.52 0.13 150);
+  --success-subtle: oklch(0.95 0.04 150);
+  --warning: oklch(0.55 0.13 70);
+  --warning-subtle: oklch(0.96 0.05 85);
+  --danger: oklch(0.53 0.2 27);
+  --danger-solid: oklch(0.53 0.2 27);
+  --danger-subtle: oklch(0.96 0.03 27);
+  --info: oklch(0.52 0.14 240);
+  --info-subtle: oklch(0.95 0.03 240);
+  --neutral: oklch(0.5 0.01 260);
+  --neutral-subtle: oklch(0.95 0.003 260);
+
+  --radius: 6px;
+  --shadow-float: 0 4px 16px -2px oklch(0.2 0.02 260 / 0.12), 0 0 0 1px oklch(0.2 0.02 260 / 0.06);
+  --duration: 160ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: oklch(0.17 0.006 260);
+    --bg-subtle: oklch(0.195 0.006 260);
+    --bg-muted: oklch(0.225 0.007 260);
+    --bg-hover: oklch(0.245 0.008 260);
+    --bg-elevated: oklch(0.215 0.007 260);
+    --fg: oklch(0.95 0.003 260);
+    --fg-muted: oklch(0.74 0.008 260);
+    --fg-subtle: oklch(0.7 0.01 260);
+    --border: oklch(0.28 0.008 260);
+    --border-strong: oklch(0.34 0.01 260);
+    --ring: oklch(0.7 0.16 264);
+    --accent: oklch(0.52 0.2 264);
+    --accent-hover: oklch(0.47 0.2 264);
+    --accent-text: oklch(0.78 0.12 264);
+    --accent-fg: oklch(0.99 0 0);
+    --accent-subtle: oklch(0.28 0.06 264);
+    --success: oklch(0.74 0.14 150);
+    --success-subtle: oklch(0.27 0.05 150);
+    --warning: oklch(0.8 0.13 80);
+    --warning-subtle: oklch(0.29 0.05 80);
+    --danger: oklch(0.72 0.16 25);
+    --danger-solid: oklch(0.52 0.19 27);
+    --danger-subtle: oklch(0.28 0.06 25);
+    --info: oklch(0.74 0.12 240);
+    --info-subtle: oklch(0.27 0.05 240);
+    --neutral: oklch(0.7 0.01 260);
+    --neutral-subtle: oklch(0.26 0.006 260);
+    --shadow-float: 0 8px 24px -4px oklch(0 0 0 / 0.5), 0 0 0 1px oklch(1 0 0 / 0.06);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: oklch(0.17 0.006 260);
+  --bg-subtle: oklch(0.195 0.006 260);
+  --bg-muted: oklch(0.225 0.007 260);
+  --bg-hover: oklch(0.245 0.008 260);
+  --bg-elevated: oklch(0.215 0.007 260);
+  --fg: oklch(0.95 0.003 260);
+  --fg-muted: oklch(0.74 0.008 260);
+  --fg-subtle: oklch(0.7 0.01 260);
+  --border: oklch(0.28 0.008 260);
+  --border-strong: oklch(0.34 0.01 260);
+  --ring: oklch(0.7 0.16 264);
+  --accent: oklch(0.52 0.2 264);
+  --accent-hover: oklch(0.47 0.2 264);
+  --accent-text: oklch(0.78 0.12 264);
+  --accent-fg: oklch(0.99 0 0);
+  --accent-subtle: oklch(0.28 0.06 264);
+  --success: oklch(0.74 0.14 150);
+  --success-subtle: oklch(0.27 0.05 150);
+  --warning: oklch(0.8 0.13 80);
+  --warning-subtle: oklch(0.29 0.05 80);
+  --danger: oklch(0.72 0.16 25);
+  --danger-solid: oklch(0.52 0.19 27);
+  --danger-subtle: oklch(0.28 0.06 25);
+  --info: oklch(0.74 0.12 240);
+  --info-subtle: oklch(0.27 0.05 240);
+  --neutral: oklch(0.7 0.01 260);
+  --neutral-subtle: oklch(0.26 0.006 260);
+  --shadow-float: 0 8px 24px -4px oklch(0 0 0 / 0.5), 0 0 0 1px oklch(1 0 0 / 0.06);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-subtle: var(--bg-subtle);
+  --color-bg-muted: var(--bg-muted);
+  --color-bg-hover: var(--bg-hover);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-ring: var(--ring);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-text: var(--accent-text);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-success: var(--success);
+  --color-success-subtle: var(--success-subtle);
+  --color-warning: var(--warning);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-danger: var(--danger);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-subtle: var(--danger-subtle);
+  --color-info: var(--info);
+  --color-info-subtle: var(--info-subtle);
+  --color-neutral: var(--neutral);
+  --color-neutral-subtle: var(--neutral-subtle);
+  --radius-DEFAULT: var(--radius);
+  --radius-md: var(--radius);
+  --shadow-float: var(--shadow-float);
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 20px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --text-lg: 16px;
+  --text-lg--line-height: 24px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-size: var(--text-base);
+    line-height: 20px;
+  }
+  * {
+    border-color: var(--border);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,8 @@
+# Changes here need review from a named owner (SPEC.md §13.1).
+# Add more owners or a team as the team grows.
+/src/lib/auth/         @Obssah
+/prisma/migrations/    @Obssah
+/prisma/schema.prisma  @Obssah
+/src/server/audit.ts   @Obssah
+/.github/              @Obssah
+/Dockerfile            @Obssah

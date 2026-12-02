@@ -1,0 +1,50 @@
+# Scheduled pipelines (SPEC.md §13.6).
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 1 * * *" # nightly full suite
+    - cron: "43 2 * * 0" # weekly backup-restore test (Sunday)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  full-suite:
+    if: github.event.schedule != '43 2 * * 0'
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: read
+      id-token: write
+
+  restore-test:
+    if: github.event.schedule == '43 2 * * 0' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: restore-test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore latest production backup into an isolated environment and smoke test it
+        run: |
+          if [ -z "${{ vars.DEPLOY_TARGET }}" ]; then
+            echo "::warning::No DEPLOY_TARGET configured yet; restore test skipped."
+            exit 0
+          fi
+          scripts/deploy/restore-test.sh
+        env: { DEPLOY_TARGET: "${{ vars.DEPLOY_TARGET }}" }
+
+  report-failure:
+    needs: [full-suite, restore-test]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh issue create --repo "${{ github.repository }}" \
+            --title "Nightly pipeline failed ($(date -u +%F))" \
+            --body "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --label "nightly-failure" || true

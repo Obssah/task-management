@@ -1,0 +1,98 @@
+# Deploy (SPEC.md §13.3, §13.4).
+# - Staging: called by CI after every green push to main.
+# - Production: a semver tag (vX.Y.Z) on a commit already green on main, then manual approval
+#   through the protected "production" GitHub environment (required reviewers set in Settings).
+# The same images (tagged with the commit SHA) are promoted; nothing is rebuilt.
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment: { type: string, required: true }
+      sha: { type: string, required: true }
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+  packages: read
+  id-token: write
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment || 'production' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: ${{ inputs.environment || 'production' }}
+      url: ${{ vars.APP_URL }}
+    concurrency:
+      group: deploy-${{ inputs.environment || 'production' }}
+      cancel-in-progress: false
+    env:
+      TARGET_ENV: ${{ inputs.environment || 'production' }}
+      SHA: ${{ inputs.sha || github.sha }}
+      IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.sha || github.sha }}", fetch-depth: 0 }
+
+      - name: Production only from a commit on main that passed CI
+        if: env.TARGET_ENV == 'production'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor "$SHA" origin/main || { echo "::error::Tag is not on main"; exit 1; }
+          status=$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success" --jq '.total_count')
+          [ "$status" -gt 0 ] || { echo "::error::CI has not passed for $SHA"; exit 1; }
+
+      - name: Check a deploy target is configured
+        id: target
+        run: |
+          if [ -z "${{ vars.DEPLOY_TARGET }}" ]; then
+            echo "::warning::No DEPLOY_TARGET set for $TARGET_ENV. Images are built and pushed; rollout skipped. See docs/operations.md."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Back up the database
+        if: steps.target.outputs.configured == 'true' && env.TARGET_ENV == 'production'
+        run: scripts/deploy/backup.sh
+        env: { DEPLOY_TARGET: "${{ vars.DEPLOY_TARGET }}" }
+
+      - name: Run migrations (one-off job, before new code)
+        if: steps.target.outputs.configured == 'true'
+        run: scripts/deploy/migrate.sh "$IMAGE_PREFIX/migrate:$SHA"
+        env: { DEPLOY_TARGET: "${{ vars.DEPLOY_TARGET }}" }
+
+      - name: Rolling, zero-downtime rollout
+        id: rollout
+        if: steps.target.outputs.configured == 'true'
+        run: scripts/deploy/rollout.sh "$SHA"
+        env: { DEPLOY_TARGET: "${{ vars.DEPLOY_TARGET }}" }
+
+      - name: Smoke tests
+        id: smoke
+        if: steps.target.outputs.configured == 'true'
+        run: node scripts/smoke.mjs
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          REALTIME_URL: ${{ vars.REALTIME_URL }}
+
+      - name: Automatic rollback
+        if: failure() && steps.rollout.outcome != 'skipped'
+        run: scripts/deploy/rollback.sh
+        env: { DEPLOY_TARGET: "${{ vars.DEPLOY_TARGET }}" }
+
+      - name: Record the deploy
+        if: always()
+        run: |
+          {
+            echo "### Deploy to $TARGET_ENV"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Version | \`${{ github.ref_name }}\` (\`$SHA\`) |"
+            echo "| By | ${{ github.actor }} |"
+            echo "| Result | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,271 @@
+// Foundation schema (SPEC.md §0, §1, §2, §3, §4, §5.3, §6.3, §8.1).
+// UUID primary keys everywhere; org_id on every table.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OrgRole {
+  SUPER_ADMIN
+  ADMIN
+  MEMBER
+  GUEST
+}
+
+enum WorkspaceRole {
+  MANAGER
+  MEMBER
+  VIEWER
+}
+
+enum WorkspaceVisibility {
+  PUBLIC
+  PRIVATE
+  RESTRICTED
+}
+
+enum StatusCategory {
+  NOT_STARTED
+  ACTIVE
+  REVIEW
+  PAUSED
+  DONE
+  CANCELLED
+}
+
+enum Priority {
+  URGENT
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum TimeEntrySource {
+  TIMER
+  MANUAL
+}
+
+enum AuditSource {
+  WEB
+  API
+  AUTOMATION
+  SYSTEM
+}
+
+enum OutboxStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  timezone  String   @default("UTC")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  users      User[]
+  workspaces Workspace[]
+
+  @@map("organizations")
+}
+
+model User {
+  id                 String    @id @default(uuid()) @db.Uuid
+  orgId              String    @map("org_id") @db.Uuid
+  email              String
+  name               String
+  orgRole            OrgRole   @default(MEMBER) @map("org_role")
+  reportingManagerId String?   @map("reporting_manager_id") @db.Uuid
+  timezone           String    @default("UTC")
+  locale             String    @default("en")
+  weekStart          Int       @default(1) @map("week_start")
+  deactivatedAt      DateTime? @map("deactivated_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  org              Organization          @relation(fields: [orgId], references: [id])
+  reportingManager User?                 @relation("ReportingLine", fields: [reportingManagerId], references: [id])
+  directReports    User[]                @relation("ReportingLine")
+  memberships      WorkspaceMembership[]
+  timeEntries      TimeEntry[]
+  assignments      TaskAssignee[]
+
+  @@unique([orgId, email])
+  @@map("users")
+}
+
+model Workspace {
+  id         String              @id @default(uuid()) @db.Uuid
+  orgId      String              @map("org_id") @db.Uuid
+  name       String
+  visibility WorkspaceVisibility @default(PUBLIC)
+  timezone   String              @default("UTC")
+  createdAt  DateTime            @default(now()) @map("created_at")
+  archivedAt DateTime?           @map("archived_at")
+
+  org         Organization          @relation(fields: [orgId], references: [id])
+  memberships WorkspaceMembership[]
+  projects    Project[]
+  statuses    Status[]
+
+  @@index([orgId, visibility])
+  @@map("workspaces")
+}
+
+model WorkspaceMembership {
+  id          String        @id @default(uuid()) @db.Uuid
+  orgId       String        @map("org_id") @db.Uuid
+  workspaceId String        @map("workspace_id") @db.Uuid
+  userId      String        @map("user_id") @db.Uuid
+  role        WorkspaceRole @default(MEMBER)
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+  @@map("workspace_memberships")
+}
+
+model Project {
+  id          String    @id @default(uuid()) @db.Uuid
+  orgId       String    @map("org_id") @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  name        String
+  createdAt   DateTime  @default(now()) @map("created_at")
+  archivedAt  DateTime? @map("archived_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  tasks     Task[]
+
+  @@index([workspaceId])
+  @@map("projects")
+}
+
+model Status {
+  id          String         @id @default(uuid()) @db.Uuid
+  orgId       String         @map("org_id") @db.Uuid
+  workspaceId String         @map("workspace_id") @db.Uuid
+  name        String
+  category    StatusCategory
+  position    Int
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  tasks     Task[]
+
+  @@unique([workspaceId, name])
+  @@map("statuses")
+}
+
+model Task {
+  id                    String    @id @default(uuid()) @db.Uuid
+  orgId                 String    @map("org_id") @db.Uuid
+  projectId             String    @map("project_id") @db.Uuid
+  parentId              String?   @map("parent_id") @db.Uuid
+  title                 String
+  description           Json?
+  statusId              String    @map("status_id") @db.Uuid
+  previousStatusId      String?   @map("previous_status_id") @db.Uuid
+  priority              Priority  @default(MEDIUM)
+  reporterId            String    @map("reporter_id") @db.Uuid
+  accountableAssigneeId String?   @map("accountable_assignee_id") @db.Uuid
+  startDate             DateTime? @map("start_date")
+  dueAt                 DateTime? @map("due_at")
+  dueHasTime            Boolean   @default(false) @map("due_has_time")
+  estimateBaselineMin   Int?      @map("estimate_baseline_min")
+  estimateCurrentMin    Int?      @map("estimate_current_min")
+  cycle                 Int       @default(1)
+  version               Int       @default(1)
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+  deletedAt             DateTime? @map("deleted_at")
+
+  project     Project        @relation(fields: [projectId], references: [id])
+  parent      Task?          @relation("Subtasks", fields: [parentId], references: [id])
+  subtasks    Task[]         @relation("Subtasks")
+  status      Status         @relation(fields: [statusId], references: [id])
+  assignees   TaskAssignee[]
+  timeEntries TimeEntry[]
+
+  @@index([projectId, statusId])
+  @@index([accountableAssigneeId, dueAt])
+  @@index([parentId])
+  @@map("tasks")
+}
+
+model TaskAssignee {
+  orgId  String @map("org_id") @db.Uuid
+  taskId String @map("task_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  task Task @relation(fields: [taskId], references: [id])
+  user User @relation(fields: [userId], references: [id])
+
+  @@id([taskId, userId])
+  @@index([userId])
+  @@map("task_assignees")
+}
+
+/// A running timer is a segment with endedAt = null.
+/// One RUNNING timer per user is enforced by a partial unique index (see migration).
+model TimeEntry {
+  id        String          @id @default(uuid()) @db.Uuid
+  orgId     String          @map("org_id") @db.Uuid
+  userId    String          @map("user_id") @db.Uuid
+  taskId    String          @map("task_id") @db.Uuid
+  startedAt DateTime        @map("started_at")
+  endedAt   DateTime?       @map("ended_at")
+  source    TimeEntrySource
+  timezone  String
+  note      String?
+
+  user User @relation(fields: [userId], references: [id])
+  task Task @relation(fields: [taskId], references: [id])
+
+  @@index([userId, startedAt])
+  @@index([taskId])
+  @@map("time_entries")
+}
+
+/// Append-only. The application database role has no UPDATE or DELETE on this table (§6.3).
+model AuditLog {
+  id          String      @id @default(uuid()) @db.Uuid
+  orgId       String      @map("org_id") @db.Uuid
+  workspaceId String?     @map("workspace_id") @db.Uuid
+  actorId     String?     @map("actor_id") @db.Uuid
+  action      String
+  entityType  String      @map("entity_type")
+  entityId    String      @map("entity_id") @db.Uuid
+  changes     Json?
+  source      AuditSource
+  ip          String?
+  userAgent   String?     @map("user_agent")
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  @@index([orgId, createdAt])
+  @@index([entityType, entityId])
+  @@index([workspaceId, createdAt])
+  @@map("audit_log")
+}
+
+/// Transactional outbox (§8.1): written in the same transaction as the event, sent by the worker.
+model Outbox {
+  id          String       @id @default(uuid()) @db.Uuid
+  orgId       String       @map("org_id") @db.Uuid
+  topic       String
+  payload     Json
+  status      OutboxStatus @default(PENDING)
+  attempts    Int          @default(0)
+  lastError   String?      @map("last_error")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  processedAt DateTime?    @map("processed_at")
+
+  @@index([status, createdAt])
+  @@map("outbox")
+}

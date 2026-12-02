@@ -1,0 +1,61 @@
+# Local development: database and Redis. `docker compose --profile app up` also runs the
+# four production images built from this repo, exactly as they deploy.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: taskmgmt
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d taskmgmt"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  migrate:
+    profiles: [app]
+    build: { context: ., target: migrate }
+    environment: &env
+      DATABASE_URL: postgresql://app:app@postgres:5432/taskmgmt
+      REDIS_URL: redis://redis:6379
+      REALTIME_SECRET: dev-only-change-me
+      APP_URL: http://localhost:3000
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    profiles: [app]
+    build: { context: ., target: web }
+    environment: *env
+    ports: ["3000:3000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  realtime:
+    profiles: [app]
+    build: { context: ., target: realtime }
+    environment: *env
+    ports: ["3001:3001"]
+    depends_on:
+      redis: { condition: service_healthy }
+
+  worker:
+    profiles: [app]
+    build: { context: ., target: worker }
+    environment: *env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+volumes:
+  pgdata:
