@@ -5,9 +5,12 @@
  * which does all permission, rule, concurrency and audit work (src/server/tasks).
  */
 import type { CustomFieldType, Priority, StatusCategory } from "@prisma/client";
+import { projectWhere } from "@/server/access";
+import { prisma } from "@/server/db";
 import { searchTasks } from "@/server/queries";
 import { requireUserForAction } from "@/server/session";
 import * as svc from "@/server/tasks/service";
+import { moveTaskToProject } from "@/server/tasks/move";
 import * as settings from "@/server/tasks/settings";
 
 const str = (v: unknown) => String(v ?? "");
@@ -276,4 +279,40 @@ export async function addCustomFieldAction(
 export async function archiveCustomFieldAction(workspaceId: string, fieldId: string) {
   const user = await requireUserForAction();
   return settings.archiveCustomField(user, str(workspaceId), str(fieldId));
+}
+
+// ---------------------------------------------------------------- moves between projects (§3.5)
+
+export async function moveTargetsAction() {
+  const user = await requireUserForAction();
+  const projects = await prisma.project.findMany({
+    where: { archivedAt: null, ...projectWhere(user.actor) },
+    include: { workspace: { select: { id: true, name: true, visibility: true } } },
+    orderBy: [{ workspace: { name: "asc" } }, { name: "asc" }],
+  });
+  // Only projects the user may add tasks to; viewers and guests can't move work in.
+  return projects
+    .filter((p) => {
+      const role = user.actor.memberships.get(p.workspaceId);
+      const admin =
+        (user.orgRole === "ADMIN" || user.orgRole === "SUPER_ADMIN") &&
+        p.workspace.visibility !== "RESTRICTED";
+      return (role && role !== "VIEWER") || admin;
+    })
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      key: p.key,
+      workspace: p.workspace.name,
+      restricted: p.workspace.visibility === "RESTRICTED",
+    }));
+}
+
+export async function moveTaskToProjectAction(
+  taskId: string,
+  targetProjectId: string,
+  confirm: boolean,
+) {
+  const user = await requireUserForAction();
+  return moveTaskToProject(user, str(taskId), str(targetProjectId), !!confirm);
 }

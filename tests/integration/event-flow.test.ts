@@ -46,9 +46,48 @@ describe("audited event → outbox → realtime client", () => {
     await expect(client(signRealtimeToken("u", "wrong-secret"))).rejects.toThrow("unauthorized");
   });
 
-  it("delivers an event to the recipient only", async () => {
-    const recipient = randomUUID();
-    const bystander = randomUUID();
+  it("delivers to recipients who can see the task; the send-time re-check drops the rest", async () => {
+    const org = await prisma.organization.create({
+      data: { name: `ev-${randomUUID()}`, require2faRestricted: false },
+    });
+    const mkUser = async (role: "MEMBER" | "SUPER_ADMIN") =>
+      (
+        await prisma.user.create({
+          data: { orgId: org.id, email: `${randomUUID()}@ev.test`, name: "U", orgRole: role },
+        })
+      ).id;
+    const recipient = await mkUser("MEMBER");
+    // A Super Admin who is not a member of the restricted workspace: notified by mistake,
+    // but must receive nothing (§2.2 / §8.1).
+    const bystander = await mkUser("SUPER_ADMIN");
+    const ws = await prisma.workspace.create({
+      data: { orgId: org.id, name: "R", visibility: "RESTRICTED" },
+    });
+    await prisma.workspaceMembership.create({
+      data: { orgId: org.id, workspaceId: ws.id, userId: recipient, role: "MEMBER" },
+    });
+    const st = await prisma.status.create({
+      data: {
+        orgId: org.id,
+        workspaceId: ws.id,
+        name: "To do",
+        category: "NOT_STARTED",
+        position: 0,
+      },
+    });
+    const project = await prisma.project.create({
+      data: { orgId: org.id, workspaceId: ws.id, name: "P", key: "P" },
+    });
+    const task = await prisma.task.create({
+      data: {
+        orgId: org.id,
+        projectId: project.id,
+        number: 1,
+        title: "secret",
+        statusId: st.id,
+        reporterId: recipient,
+      },
+    });
     const a = await client(signRealtimeToken(recipient, SECRET));
     const b = await client(signRealtimeToken(bystander, SECRET));
     const bystanderGot: unknown[] = [];
@@ -60,14 +99,15 @@ describe("audited event → outbox → realtime client", () => {
 
     const audit = await prisma.$transaction((tx) =>
       recordEvent(tx, {
-        orgId: randomUUID(),
-        actorId: randomUUID(),
+        orgId: org.id,
+        workspaceId: ws.id,
+        actorId: recipient,
         action: "task.status_changed",
         entityType: "task",
-        entityId: randomUUID(),
+        entityId: task.id,
         changes: { from: "To do", to: "In progress" },
         source: "WEB",
-        notify: [recipient],
+        notify: [recipient, bystander],
       }),
     );
 

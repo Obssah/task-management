@@ -15,6 +15,7 @@ import {
 import { can } from "@/lib/auth/policy";
 import { recordEvent } from "./audit";
 import { prisma } from "./db";
+import { revokeAccess } from "./revoke";
 import { createDefaultWorkflow } from "./workflow";
 import { createInvitation } from "./invitations";
 import { mailer } from "./mailer";
@@ -128,7 +129,19 @@ export async function changeRole(actor: CurrentUser, userId: string, to: OrgRole
       });
       if (to === "GUEST") {
         // Guests hold no workspace memberships and are nobody's manager (§1.2).
+        const lost = await tx.workspaceMembership.findMany({
+          where: { userId: target.id },
+          select: { workspaceId: true },
+        });
         await tx.workspaceMembership.deleteMany({ where: { userId: target.id } });
+        for (const m of lost) {
+          await revokeAccess(tx, {
+            orgId: actor.orgId,
+            actorId: actor.id,
+            userId: target.id,
+            workspaceId: m.workspaceId,
+          });
+        }
         await tx.user.updateMany({
           where: { reportingManagerId: target.id },
           data: { reportingManagerId: target.reportingManagerId },
@@ -207,6 +220,17 @@ export async function deactivateUser(actor: CurrentUser, userId: string): Promis
       await tx.user.update({ where: { id: target.id }, data: { deactivatedAt: now } });
       // Revoke sessions (API tokens and push subscriptions join this list when they exist).
       const sessions = await tx.session.deleteMany({ where: { userId: target.id } });
+      // …and end their live realtime connections now, not when the token expires.
+      await recordEvent(tx, {
+        orgId: actor.orgId,
+        actorId: actor.id,
+        action: "auth.sessions_revoked",
+        entityType: "user",
+        entityId: target.id,
+        source: "WEB",
+        notify: [target.id],
+        notice: { kind: "session_revoked" },
+      });
       // Stop any running timer at the deactivation time.
       const timers = await tx.timeEntry.updateMany({
         where: { userId: target.id, endedAt: null },
@@ -412,6 +436,18 @@ export async function removeMember(
       },
       ws.id,
     );
+    // §2.4: if they can no longer see the workspace at all (it isn't public to them and
+    // they aren't an Admin of a non-restricted one), clean up and tell their open sessions.
+    const removed = await tx.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { orgRole: true },
+    });
+    const isAdminRole = removed.orgRole === "ADMIN" || removed.orgRole === "SUPER_ADMIN";
+    const stillSees =
+      removed.orgRole !== "GUEST" &&
+      (ws.visibility === "PUBLIC" || (ws.visibility === "PRIVATE" && isAdminRole));
+    if (!stillSees)
+      await revokeAccess(tx, { orgId: actor.orgId, actorId: actor.id, userId, workspaceId: ws.id });
   });
   return { ok: true };
 }

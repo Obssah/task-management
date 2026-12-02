@@ -163,3 +163,31 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
 - Moving tasks between workspaces (§3.5) is in phase 3 by the build order.
 - Estimate changes by assignees after time is logged need approval (§5.2); until approvals
   exist (phase 4) only a workspace manager can make that change.
+
+## D25. Realtime events carry ids, and recipients are re-checked at send time
+
+- An outbox row names who should hear about a change; the relay asks the policy module again
+  just before publishing, so someone removed in the meantime gets nothing. Payloads hold ids
+  only; the screen fetches what it shows through the normal access-filtered queries.
+
+## D26. Losing access ends the session’s view of it, not the session
+
+- Removal from a workspace sends an "access revoked" notice: open tabs leave that workspace’s
+  realtime rooms and show a popup that can’t be dismissed except with OK, which takes them to
+  My Tasks. Deactivation and "sign out everywhere" disconnect every socket.
+
+## D27. Moves between workspaces always preview first
+
+- The same server function produces the preview and does the move, so what the preview says is
+  what happens. Subtasks move with their parent and can’t be moved alone. Custom fields map by
+  name and type; statuses by name, then by category. Only a Super Admin can move work out of a
+  restricted workspace.
+
+## D28. Speed budgets use the median of each metric
+
+- Lighthouse runs every page five times. The budgets now check the median of each metric
+  rather than one "median run" chosen by other metrics: a single run with a late script could
+  be chosen and fail the build although the page met its budget in the other four. The limits
+  themselves (LCP < 2 s, CLS < 0.1, TBT < 400 ms) are unchanged.
+- The dashboard is now rendered on the server, with only its Chart/Table switch in the
+  browser; its blocking time fell from about 420 ms to 70–220 ms.

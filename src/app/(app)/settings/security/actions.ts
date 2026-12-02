@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/server/auth";
+import { recordEvent } from "@/server/audit";
 import { auditWeb } from "@/server/audit-user";
 import { prisma } from "@/server/db";
 import { getCurrentUser } from "@/server/session";
@@ -34,7 +35,20 @@ export async function revokeSessionAction(sessionId: string) {
 
 export async function signOutEverywhereAction() {
   const user = await me();
-  await prisma.session.deleteMany({ where: { userId: user.id } });
+  await prisma.$transaction(async (tx) => {
+    await tx.session.deleteMany({ where: { userId: user.id } });
+    // End live realtime connections on every device too.
+    await recordEvent(tx, {
+      orgId: user.orgId,
+      actorId: user.id,
+      action: "auth.sessions_revoked",
+      entityType: "user",
+      entityId: user.id,
+      source: "WEB",
+      notify: [user.id],
+      notice: { kind: "session_revoked" },
+    });
+  });
   await auditWeb({
     orgId: user.orgId,
     actorId: user.id,

@@ -1,5 +1,50 @@
 # Phase report
 
+## Phase 3: restricted workspaces end to end (complete)
+
+### Built
+
+- **Every §2.2 surface filtered on the server** by the one policy module (`src/server/access.ts`).
+  Restricted items are invisible to non-members, Admins and Super Admins who are not members
+  included: direct URLs and ids give the same 404 as a missing page, and writes refuse with the
+  same answer as for a missing id.
+- **Notifications and realtime**: the outbox relay re-checks every recipient at send time and
+  drops anyone who can no longer see the task or workspace. Realtime subscriptions to a
+  workspace or task are checked against the database and refused exactly like missing ones.
+  Events carry ids only, never titles or text.
+- **Membership changes (§2.4)**: removing someone from a restricted workspace, demoting them to
+  Guest or deactivating them cleans up at once: assignments (with "needs reassignment" when
+  they were accountable), favourites, recents and running timers. Their open sessions get an
+  "Your access changed" popup, leave the realtime rooms, and land on My Tasks. Sign out
+  everywhere and deactivation disconnect every open tab.
+- **Moves between workspaces (§3.5)**: "Move to another project…" in the task menu shows a
+  preview first (new key, status mapping, custom fields that will be dropped, assignees who
+  will be removed, links that will break), then moves the task with its subtasks. Only a
+  Super Admin can move work out of a restricted workspace. The audit trail records the move
+  in both workspaces.
+- **Org audit log** scoped by role: Admins don't see entries from restricted workspaces they
+  are not in.
+
+### Exit criteria status
+
+| Criterion                                                          | Status                                                                                                                      |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| One test per §2.2 surface, run as a non-member, all return nothing | Passing: `tests/integration/restricted-surfaces.test.ts`, run as an Admin, a non-member Super Admin and a Member (37 tests) |
+| Membership changes take effect at once (§2.4)                      | Passing (integration + e2e: removed user sees the popup and loses the workspace)                                            |
+| Moves follow §3.5                                                  | Passing (5 integration tests + e2e)                                                                                         |
+
+Surfaces that arrive in later phases (attachments, emails/push/digests, presence, reports and
+dashboards, exports, webhooks, API tokens, calendar sync, chat, automations, AI) are listed in
+the same file as `todo` with their phase, so they can't be forgotten.
+
+### Checks
+
+Unit 119, integration 93 (+5 todo), end-to-end 47 (desktop + phone, axe light/dark), JS budget
+167.9 KB gzip of 200 KB. Lighthouse (60 runs, 12 signed-in pages): LCP median 0.62 s, CLS 0,
+TBT median 132 ms; signed-out pages pass. The dashboard was rendered on the server to bring its
+blocking time back under budget (D28). The end-to-end run now starts the web app, realtime gateway and worker
+together.
+
 ## Phase 2: tasks (complete)
 
 ### Built

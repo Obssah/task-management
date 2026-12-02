@@ -1,12 +1,10 @@
-"use client";
-
 import { ArrowDownRight, ArrowUpRight, Info, Minus, TriangleAlert } from "lucide-react";
-import { useState, type ReactNode } from "react";
 import { BarChart } from "@/components/charts/bar-chart";
 import { Avatar, PageHeader, SampleDataNotice } from "@/components/ui/misc";
 import { userById } from "@/lib/sample/data";
 import { kpis, throughput, workload, type Kpi } from "@/lib/sample/more";
 import { cn } from "@/lib/utils";
+import { Panel } from "./panel";
 
 const selectClass =
   "h-8 rounded-md border border-border-strong bg-bg-elevated px-2 text-sm text-fg focus-visible:border-accent";
@@ -43,22 +41,17 @@ export function Dashboard() {
       </div>
 
       <div className="bg-border grid gap-px lg:grid-cols-2">
-        <Panel title="Tasks done per week">
-          {(table) => (
-            <BarChart
-              data={throughput.map((t) => ({ label: t.week, value: t.done }))}
-              title="Tasks done per week"
-              unit="tasks"
-              showTable={table}
-            />
-          )}
-        </Panel>
+        <Panel
+          title="Tasks done per week"
+          chart={<Throughput table={false} />}
+          table={<Throughput table />}
+        />
         <Panel
           title="Workload this week"
           subtitle="Logged hours against each person’s scheduled hours"
-        >
-          {(table) => <Workload table={table} />}
-        </Panel>
+          chart={<Workload table={false} />}
+          table={<Workload table />}
+        />
       </div>
     </div>
   );
@@ -103,46 +96,14 @@ function KpiTile({ kpi }: { kpi: Kpi }) {
   );
 }
 
-function Panel({
-  title,
-  subtitle,
-  children,
-}: {
-  title: string;
-  subtitle?: string;
-  children: (table: boolean) => ReactNode;
-}) {
-  const [table, setTable] = useState(false);
+function Throughput({ table }: { table: boolean }) {
   return (
-    <section className="bg-bg px-4 py-4 sm:px-6" aria-label={title}>
-      <div className="mb-3 flex items-start justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-medium">{title}</h2>
-          {subtitle && <p className="text-fg-subtle text-xs">{subtitle}</p>}
-        </div>
-        <div
-          role="group"
-          aria-label="View"
-          className="border-border flex rounded-md border p-0.5 text-xs"
-        >
-          {(["Chart", "Table"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={(v === "Table") === table}
-              onClick={() => setTable(v === "Table")}
-              className={cn(
-                "text-fg-muted rounded px-2 py-0.5",
-                (v === "Table") === table && "bg-bg-hover text-fg font-medium",
-              )}
-            >
-              {v}
-            </button>
-          ))}
-        </div>
-      </div>
-      {children(table)}
-    </section>
+    <BarChart
+      data={throughput.map((t) => ({ label: t.week, value: t.done }))}
+      title="Tasks done per week"
+      unit="tasks"
+      showTable={table}
+    />
   );
 }
 

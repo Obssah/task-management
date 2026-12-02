@@ -40,3 +40,54 @@ export function taskWhere(actor: Actor): Prisma.TaskWhereInput {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Malformed ids are treated exactly like missing ones (404), never as errors. */
 export const isUuid = (id: string) => UUID.test(id);
+
+// ---------------------------------------------------------------------------
+// Used outside a browser session (worker, realtime gateway, background jobs).
+
+import type { PrismaClient } from "@prisma/client";
+
+type Db = Pick<PrismaClient, "user" | "workspace" | "task" | "project">;
+
+/** Build the policy Actor for a user from the database. Null if missing or deactivated. */
+export async function loadActor(db: Db, userId: string): Promise<Actor | null> {
+  if (!isUuid(userId)) return null;
+  const u = await db.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      orgId: true,
+      orgRole: true,
+      deactivatedAt: true,
+      memberships: { select: { workspaceId: true, role: true } },
+      guestProjects: { select: { projectId: true } },
+    },
+  });
+  if (!u || u.deactivatedAt) return null;
+  return {
+    id: u.id,
+    orgId: u.orgId,
+    orgRole: u.orgRole,
+    active: true,
+    memberships: new Map(u.memberships.map((m) => [m.workspaceId, m.role])),
+    guestProjects: new Set(u.guestProjects.map((g) => g.projectId)),
+  };
+}
+
+/** Can this user see anything in the workspace right now? (Workspace or, for guests, a project.) */
+export async function canSeeWorkspace(
+  db: Db,
+  userId: string,
+  workspaceId: string,
+): Promise<boolean> {
+  const actor = await loadActor(db, userId);
+  if (!actor || !isUuid(workspaceId)) return false;
+  if (actor.orgRole === "GUEST")
+    return (await db.project.count({ where: { workspaceId, ...projectWhere(actor) } })) > 0;
+  return (await db.workspace.count({ where: { id: workspaceId, ...workspaceWhere(actor) } })) > 0;
+}
+
+export async function canSeeTask(db: Db, userId: string, taskId: string): Promise<boolean> {
+  const actor = await loadActor(db, userId);
+  if (!actor || !isUuid(taskId)) return false;
+  return (await db.task.count({ where: { id: taskId, ...taskWhere(actor) } })) > 0;
+}

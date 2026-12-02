@@ -31,17 +31,17 @@ module.exports = {
           assertions: {
             "largest-contentful-paint": [
               "error",
-              { maxNumericValue: 2000, aggregationMethod: "median-run" },
+              { maxNumericValue: 2000, aggregationMethod: "median" },
             ],
             "cumulative-layout-shift": [
               "error",
-              { maxNumericValue: 0.1, aggregationMethod: "median-run" },
+              { maxNumericValue: 0.1, aggregationMethod: "median" },
             ],
             // TBT is a noisy lab proxy for INP (§12 target: INP < 200 ms). Fail at 400 ms so a
             // real regression breaks the build but runner noise does not (DECISIONS D11).
             "total-blocking-time": [
               "error",
-              { maxNumericValue: 400, aggregationMethod: "median-run" },
+              { maxNumericValue: 400, aggregationMethod: "median" },
             ],
             "categories:accessibility": ["error", { minScore: 0.95 }],
           },
@@ -51,7 +51,7 @@ module.exports = {
           assertions: {
             "total-blocking-time": [
               "warn",
-              { maxNumericValue: 200, aggregationMethod: "median-run" },
+              { maxNumericValue: 200, aggregationMethod: "median" },
             ],
           },
         },

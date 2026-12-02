@@ -13,6 +13,13 @@ export interface AuditEvent {
   userAgent?: string | null;
   /** Users who should receive a realtime event. Permission is re-checked at send time. */
   notify?: string[];
+  /**
+   * A system notice to the recipients themselves (e.g. access removed). Delivered without the
+   * permission re-check, and never carries content: only ids the gateway needs to act on.
+   */
+  notice?:
+    | { kind: "access_revoked"; workspaceId: string | null; taskIds: string[] }
+    | { kind: "session_revoked" };
 }
 
 /**
@@ -47,6 +54,7 @@ export async function recordEvent(tx: Prisma.TransactionClient, e: AuditEvent) {
         entityId: e.entityId,
         workspaceId: e.workspaceId ?? null,
         recipients: e.notify ?? [],
+        ...(e.notice ? { notice: e.notice } : {}),
       },
     },
   });

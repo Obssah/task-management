@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useState, type ReactNode } from "react";
+import { RealtimeBridge } from "@/components/app/realtime-bridge";
 import { StoreProvider } from "@/components/app/store";
 import type { CurrentUserView, LinkedTask, NavProject, NavWorkspace } from "@/lib/types";
 import { Sidebar } from "./sidebar";
@@ -75,6 +76,7 @@ export function AppShell({
           <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
         </div>
       </div>
+      <RealtimeBridge />
       {paletteLoaded && (
         <CommandPalette open={palette} onOpenChange={setPalette} workspaces={workspaces} />
       )}

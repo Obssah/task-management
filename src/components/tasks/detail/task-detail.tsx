@@ -61,6 +61,7 @@ import { StatusMenu } from "../status-menu";
 import { TimeSummary } from "../time-summary";
 import { WorkflowProvider } from "../workflow-context";
 import { fieldClass, InlineText, Row } from "./controls";
+import { MoveDialog } from "./move-dialog";
 import { RichTextView } from "./rich-text-view";
 
 const DescriptionEditor = dynamic(() => import("./description-editor"), {
@@ -1224,6 +1225,7 @@ function TaskMenu({ task }: { task: Detail }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [templateName, setTemplateName] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
   const item =
     "flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-bg-hover [&_svg]:size-4 [&_svg]:text-fg-subtle";
   return (
@@ -1278,13 +1280,18 @@ function TaskMenu({ task }: { task: Detail }) {
           >
             <Archive /> {task.archived ? "Unarchive" : "Archive"}
           </button>
-          <Link
-            href={`/projects/${task.projectId}`}
-            className={item}
-            onClick={() => setOpen(false)}
-          >
-            <ArrowRightLeft /> Open project
-          </Link>
+          {!task.parentId && (
+            <button
+              type="button"
+              className={item}
+              onClick={() => {
+                setOpen(false);
+                setMoving(true);
+              }}
+            >
+              <ArrowRightLeft /> Move to another project…
+            </button>
+          )}
           <button
             type="button"
             className={cn(item, "text-danger [&_svg]:text-danger")}
@@ -1303,6 +1310,12 @@ function TaskMenu({ task }: { task: Detail }) {
           </button>
         </div>
       </Modal>
+      <MoveDialog
+        open={moving}
+        onOpenChange={setMoving}
+        taskId={task.id}
+        currentProjectId={task.projectId}
+      />
       <Modal
         open={templateName !== null}
         onOpenChange={(o) => !o && setTemplateName(null)}

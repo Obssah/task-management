@@ -32,6 +32,7 @@ export const ENTRY_POINTS: Record<string, Guard> = {
     policy: "can(workspace.manage) else 404",
   },
   "src/app/actions/search.ts": { policy: "taskWhere(actor)" },
+  "src/app/api/realtime-token/route.ts": "session",
   "src/app/actions/tasks.ts": {
     policy: "service: taskWhere(actor) + can(task.edit|task.create|workspace.manage) per call",
   },

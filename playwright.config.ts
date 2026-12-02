@@ -33,11 +33,32 @@ export default defineConfig({
       grep: /@mobile|@phone-only/,
     },
   ],
-  webServer: {
-    command: `pnpm start --port ${PORT}`,
-    url: `${baseURL}/api/health`,
-    reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
-    env: { APP_URL: baseURL, AUTH_RATE_LIMIT: "off" },
-  },
+  // The full system: web, realtime gateway and worker (the worker relays audited events).
+  webServer: [
+    {
+      command: `pnpm start --port ${PORT}`,
+      url: `${baseURL}/api/health`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      env: {
+        APP_URL: baseURL,
+        AUTH_RATE_LIMIT: "off",
+        REALTIME_PUBLIC_URL: `http://localhost:${PORT + 1}`,
+      },
+    },
+    {
+      command: "pnpm start:realtime",
+      url: `http://localhost:${PORT + 1}/health`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      env: { REALTIME_PORT: String(PORT + 1), APP_URL: baseURL },
+    },
+    {
+      command: "pnpm start:worker",
+      url: `http://localhost:${PORT + 2}/health`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      env: { WORKER_HEALTH_PORT: String(PORT + 2) },
+    },
+  ],
 });
