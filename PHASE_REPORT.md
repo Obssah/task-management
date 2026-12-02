@@ -43,5 +43,6 @@
   (Next.js included). Bundle both services with esbuild so their images hold only their own
   code and the Prisma client.
 - Web image exits with 143 on SIGTERM (Next.js default); add a graceful-shutdown wrapper.
-- First-screen JS is 166–175 KB of the 200 KB budget, mostly React and Next.js runtime.
-  Keep heavy features (editor, charts, timeline) lazy-loaded as the spec requires.
+- Correction: the first commit's JS was later measured at 213.6 KB, over budget; the earlier
+  175 KB figure was taken before the last changes in that commit. Fixed by D12.
+- Measure real interaction latency (INP proxy) in the end-to-end suite (D11).

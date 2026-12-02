@@ -1,7 +1,11 @@
 "use client";
 
 import {
+  AlertCircle,
+  BarChart3,
   ChevronDown,
+  Clock,
+  Settings,
   Globe,
   Inbox,
   LayoutGrid,
@@ -14,6 +18,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { notifications, workspaces } from "@/lib/sample/data";
+import { attention } from "@/lib/sample/more";
 import { cn } from "@/lib/utils";
 
 const VIS_ICON = { PUBLIC: Globe, PRIVATE: Lock, RESTRICTED: ShieldCheck } as const;
@@ -50,6 +55,7 @@ function NavItem({
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const unread = notifications.filter((n) => n.unread).length;
+  const attentionCount = attention.length;
   return (
     <nav
       aria-label="Main"
@@ -70,6 +76,18 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </NavItem>
         <NavItem href="/inbox" icon={<Inbox />} count={unread}>
           Inbox
+        </NavItem>
+        <NavItem href="/attention" icon={<AlertCircle />} count={attentionCount}>
+          Needs attention
+        </NavItem>
+        <NavItem href="/timesheet" icon={<Clock />}>
+          Timesheet
+        </NavItem>
+        <NavItem href="/dashboard" icon={<BarChart3 />}>
+          Dashboard
+        </NavItem>
+        <NavItem href="/admin" icon={<Settings />}>
+          Admin settings
         </NavItem>
         <NavItem href="/gallery" icon={<LayoutGrid />}>
           Component gallery

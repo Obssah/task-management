@@ -4,7 +4,7 @@ import { CloudOff, FolderOpen, Lock, Plus, RotateCw, Trash2 } from "lucide-react
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Modal } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Avatar,
@@ -184,27 +184,27 @@ export function Gallery() {
           </Button>
           <Button onClick={() => setIdle(true)}>“Still working?” popup</Button>
         </div>
-        <Dialog open={idle} onOpenChange={setIdle}>
-          <DialogContent
-            dismissible={false}
-            title="Still working on WEB-101?"
-            description="Your timer has run for 2 hours. If you don’t answer within 10 minutes it pauses at 14:32."
-          >
-            <div className="flex justify-end gap-2">
-              <Button
-                onClick={() => {
-                  setIdle(false);
-                  toast("Timer paused at 14:32");
-                }}
-              >
-                Pause timer
-              </Button>
-              <Button variant="primary" onClick={() => setIdle(false)} autoFocus>
-                Keep going
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <Modal
+          open={idle}
+          onOpenChange={setIdle}
+          dismissible={false}
+          title="Still working on WEB-101?"
+          description="Your timer has run for 2 hours. If you don’t answer within 10 minutes it pauses at 14:32."
+        >
+          <div className="flex justify-end gap-2">
+            <Button
+              onClick={() => {
+                setIdle(false);
+                toast("Timer paused at 14:32");
+              }}
+            >
+              Pause timer
+            </Button>
+            <Button variant="primary" onClick={() => setIdle(false)} autoFocus>
+              Keep going
+            </Button>
+          </div>
+        </Modal>
       </Section>
 
       <Section title="The five required screen states">

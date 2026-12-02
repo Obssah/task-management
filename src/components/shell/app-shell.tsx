@@ -1,34 +1,50 @@
 "use client";
 
-import * as D from "@radix-ui/react-dialog";
-import { useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useState, type ReactNode } from "react";
 import { StoreProvider } from "@/components/app/store";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 
+// Loaded on first use so they never weigh on the first screen (SPEC.md §12).
+const MobileDrawer = dynamic(() => import("./mobile-drawer"), { ssr: false });
+const CommandPalette = dynamic(() => import("./command-palette").then((m) => m.CommandPalette), {
+  ssr: false,
+});
+
 export function AppShell({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [drawerLoaded, setDrawerLoaded] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const [paletteLoaded, setPaletteLoaded] = useState(false);
+  if (drawer && !drawerLoaded) setDrawerLoaded(true);
+  if (palette && !paletteLoaded) setPaletteLoaded(true);
+
+  // Cmd/Ctrl+K opens the palette from anywhere (§3.3).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette((p) => !p);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
     <StoreProvider>
       <div className="flex h-dvh overflow-hidden">
         <aside className="border-border bg-bg-subtle hidden w-60 shrink-0 border-r lg:block">
           <Sidebar />
         </aside>
-        <D.Root open={open} onOpenChange={setOpen}>
-          <D.Portal>
-            <D.Overlay className="bg-fg/20 fixed inset-0 z-40 lg:hidden" />
-            <D.Content className="border-border bg-bg-subtle fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] border-r lg:hidden">
-              <D.Title className="sr-only">Navigation</D.Title>
-              <D.Description className="sr-only">Workspaces and projects</D.Description>
-              <Sidebar onNavigate={() => setOpen(false)} />
-            </D.Content>
-          </D.Portal>
-        </D.Root>
+        {drawerLoaded && <MobileDrawer open={drawer} onOpenChange={setDrawer} />}
         <div className="flex min-w-0 flex-1 flex-col">
-          <Topbar onMenu={() => setOpen(true)} />
+          <Topbar onMenu={() => setDrawer(true)} onSearch={() => setPalette(true)} />
           <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
         </div>
       </div>
+      {paletteLoaded && <CommandPalette open={palette} onOpenChange={setPalette} />}
     </StoreProvider>
   );
 }

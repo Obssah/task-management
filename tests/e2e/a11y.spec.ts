@@ -9,6 +9,11 @@ const SCREENS = [
   "/projects/p-web?view=board",
   "/tasks/t-3",
   "/inbox",
+  "/attention",
+  "/timesheet",
+  "/dashboard",
+  "/admin",
+  "/admin?section=users",
   "/gallery",
   "/sign-in",
 ];

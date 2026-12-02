@@ -59,3 +59,17 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
 
 - Separate `--accent-text` (links) and `--danger-solid` (filled buttons) tokens, because the
   colour that reads well as text on a dark background is too light behind white text.
+
+## D11. Total blocking time: fail at 400 ms, warn at 200 ms
+- Alternatives: fail at 200 ms (first setting).
+- Reason: TBT is a lab stand-in for the spec's INP < 200 ms. Across five identical runs in the
+  build sandbox one page ranged 84–255 ms, and the near-empty sign-in page had a 235 ms
+  median, so a 200 ms gate fails at random, which §13.2 forbids for required checks. 400 ms
+  still catches real regressions. Follow-up: measure real interaction latency (click → next
+  paint) in the end-to-end suite and gate that at 200 ms.
+
+## D12. Interactive libraries load on first use
+- Dialogs (`Modal`), the mobile drawer, the command palette and the status menu load their
+  Radix code the first time they open. The tooltip library was removed (unused).
+- Reason: the first-screen JavaScript budget (§12). Before this change the app screens were
+  211–225 KB against a 200 KB limit; after it, 185–191 KB.

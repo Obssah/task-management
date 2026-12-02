@@ -13,6 +13,10 @@ export const ENTRY_POINTS: Record<string, Guard> = {
   "src/app/(app)/my-tasks/page.tsx": "sample-data",
   "src/app/(app)/inbox/page.tsx": "sample-data",
   "src/app/(app)/gallery/page.tsx": "sample-data",
+  "src/app/(app)/timesheet/page.tsx": "sample-data",
+  "src/app/(app)/attention/page.tsx": "sample-data",
+  "src/app/(app)/dashboard/page.tsx": "sample-data",
+  "src/app/(app)/admin/page.tsx": "sample-data",
   "src/app/(app)/projects/[projectId]/page.tsx": "sample-data",
   "src/app/(app)/tasks/[taskId]/page.tsx": "sample-data",
   "src/server/realtime-server.ts": {

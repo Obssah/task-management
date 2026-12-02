@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useStore } from "@/components/app/store";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Modal } from "@/components/ui/dialog";
 import { taskById } from "@/lib/sample/data";
 import { formatClock } from "@/lib/utils";
 
@@ -54,19 +54,19 @@ export function MiniTimer() {
       )}
 
       {/* §5.3 / §8.2 action popup: starting a timer while another runs. */}
-      <Dialog open={!!pendingSwitch} onOpenChange={(o) => !o && cancelSwitch()}>
-        <DialogContent
-          title="Switch timer?"
-          description={`Your timer on ${task?.key ?? "another task"} will pause, and a new one starts on ${pending?.key ?? "this task"}.`}
-        >
-          <div className="flex justify-end gap-2">
-            <Button onClick={cancelSwitch}>Keep current</Button>
-            <Button variant="primary" onClick={confirmSwitch} autoFocus>
-              Switch timer
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <Modal
+        open={!!pendingSwitch}
+        onOpenChange={(o) => !o && cancelSwitch()}
+        title="Switch timer?"
+        description={`Your timer on ${task?.key ?? "another task"} will pause, and a new one starts on ${pending?.key ?? "this task"}.`}
+      >
+        <div className="flex justify-end gap-2">
+          <Button onClick={cancelSwitch}>Keep current</Button>
+          <Button variant="primary" onClick={confirmSwitch} autoFocus>
+            Switch timer
+          </Button>
+        </div>
+      </Modal>
     </>
   );
 }

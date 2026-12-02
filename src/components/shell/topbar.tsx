@@ -30,7 +30,7 @@ function ThemeToggle() {
   );
 }
 
-export function Topbar({ onMenu }: { onMenu: () => void }) {
+export function Topbar({ onMenu, onSearch }: { onMenu: () => void; onSearch: () => void }) {
   const unread = notifications.filter((n) => n.unread).length;
   return (
     <header className="border-border flex h-12 shrink-0 items-center gap-2 border-b px-2 sm:px-4">
@@ -45,7 +45,9 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
       </Button>
       <button
         type="button"
-        className="border-border bg-bg-subtle text-fg-subtle hover:border-border-strong flex h-8 w-full max-w-sm items-center gap-2 rounded-md border px-2.5 text-sm"
+        onClick={onSearch}
+        aria-keyshortcuts="Control+K Meta+K"
+        className="border-border bg-bg-subtle text-fg-subtle hover:border-border-strong flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border px-2.5 text-sm sm:w-80 sm:flex-none"
       >
         <Search className="size-4" aria-hidden />
         <span className="flex-1 truncate text-left">

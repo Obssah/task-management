@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Modal } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/misc";
 import { notifications as initial, taskById } from "@/lib/sample/data";
@@ -112,50 +112,50 @@ export function InboxView() {
       </ul>
 
       {/* §7.3 / §8.2 action popup: follow-up reply. Mandatory, so not dismissible. */}
-      <Dialog open={followUp} onOpenChange={setFollowUp}>
-        <DialogContent
-          dismissible={false}
-          title="Hanna asked for an update"
-          description="WEB-101 Design the task detail side panel"
+      <Modal
+        open={followUp}
+        onOpenChange={setFollowUp}
+        dismissible={false}
+        title="Hanna asked for an update"
+        description="WEB-101 Design the task detail side panel"
+      >
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setFollowUp(false);
+            toast("Update sent to Hanna");
+          }}
         >
-          <form
-            className="space-y-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setFollowUp(false);
-              toast("Update sent to Hanna");
-            }}
-          >
-            <label className="block space-y-1">
-              <span className="text-sm font-medium">Progress</span>
-              <Input
-                type="number"
-                min={0}
-                max={100}
-                defaultValue={60}
-                required
-                aria-describedby="pct-hint"
-              />
-              <span id="pct-hint" className="text-fg-subtle text-xs">
-                Percent complete, 0 to 100.
-              </span>
-            </label>
-            <label className="block space-y-1">
-              <span className="text-sm font-medium">Notes</span>
-              <Input placeholder="What changed since the last update" required />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-sm font-medium">Blockers</span>
-              <Input placeholder="Optional" />
-            </label>
-            <div className="flex justify-end pt-2">
-              <Button type="submit" variant="primary">
-                Send update
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+          <label className="block space-y-1">
+            <span className="text-sm font-medium">Progress</span>
+            <Input
+              type="number"
+              min={0}
+              max={100}
+              defaultValue={60}
+              required
+              aria-describedby="pct-hint"
+            />
+            <span id="pct-hint" className="text-fg-subtle text-xs">
+              Percent complete, 0 to 100.
+            </span>
+          </label>
+          <label className="block space-y-1">
+            <span className="text-sm font-medium">Notes</span>
+            <Input placeholder="What changed since the last update" required />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-sm font-medium">Blockers</span>
+            <Input placeholder="Optional" />
+          </label>
+          <div className="flex justify-end pt-2">
+            <Button type="submit" variant="primary">
+              Send update
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

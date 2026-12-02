@@ -14,6 +14,10 @@ const ROUTES = [
   "/projects/p-web?view=board",
   "/tasks/t-1",
   "/inbox",
+  "/attention",
+  "/timesheet",
+  "/dashboard",
+  "/admin",
   "/sign-in",
 ];
 
