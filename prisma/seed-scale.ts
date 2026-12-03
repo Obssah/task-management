@@ -9,6 +9,7 @@
  * Running it twice is refused: the scale workspace already exists.
  */
 import { PrismaClient } from "@prisma/client";
+import { snapshotOrg } from "../src/server/kpi/facts";
 import { createDefaultWorkflow } from "../src/server/workflow";
 
 /** Same id as prisma/seed.ts (importing it would run the demo seed). */
@@ -130,6 +131,17 @@ async function main() {
     },
     { timeout: 600_000, maxWait: 10_000 },
   );
+
+  // The base seed already closed the past days without this data; close them again with it,
+  // so reports at scale read real snapshots (§9), as they would after the nightly job.
+  const org = await db.organization.findUniqueOrThrow({
+    where: { id: DEMO_ORG_ID },
+    select: { id: true, timezone: true },
+  });
+  await db.kpiTaskFact.deleteMany({ where: { orgId: DEMO_ORG_ID } });
+  await db.kpiTimeFact.deleteMany({ where: { orgId: DEMO_ORG_ID } });
+  await db.kpiSnapshotDay.deleteMany({ where: { orgId: DEMO_ORG_ID } });
+  await snapshotOrg(db, { id: org.id, timezone: org.timezone || "UTC" });
 
   await db.$executeRawUnsafe("analyze");
   const [users, tasks] = await Promise.all([

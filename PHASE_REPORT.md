@@ -1,5 +1,105 @@
 # Phase report
 
+## Phase 7: KPIs, dashboards, scorecards (complete)
+
+Decisions D58–D65.
+
+### Built
+
+- **Status history (D58)**: a database trigger records every status change with its time and
+  category; append-only; existing tasks backfilled from the audit log.
+- **Dashboard (§9)**: every §9 measure with its definition, compared with the previous period:
+  completion and on-time rate, cycle time with and without paused time, lead time, reopen
+  rate, throughput, estimate accuracy, utilisation, overrun count and share, blocked time,
+  workload, overdue ageing and engagement. Filters (period or custom range, workspace,
+  project, person, priority, label) live in the URL and are checked against the scope.
+  Charts: burnup, done per week, velocity, open work by status, overdue ageing, time by
+  project, workload and a workload heatmap, each with a table view.
+- **Scopes (D60)**: Organisation (Admin, restricted workspaces they are not in left out),
+  Workspaces (Workspace Manager), Team (reporting manager), Me (everyone).
+- **Snapshots (D59)**: hourly job closes days in the org timezone; closed periods read
+  snapshots; later changes create marked adjustments, never silent rewrites.
+- **Scorecards (D61)**: a six-month trend with its five components, hidden below the minimum
+  sample, never ranked. Managers add context notes; the person sees their own card and the
+  notes. Admin → Scorecards sets weights and the minimum sample (audited).
+- **Exports and schedules (D62)**: CSV, XLSX and PDF built by the worker as audited jobs with
+  the requester's access, owner-only links that expire after 7 days. Weekly or monthly
+  scheduled reports arrive as a "Report ready" notification until an email provider exists.
+- **Seed**: 16 weeks of completed work with status history, time and follow-ups for the
+  Product team, a scorecard note, and the snapshot run so the dashboard has real history.
+
+### Exit criteria
+
+- Every §9 definition is a pure function with unit tests (`tests/unit/kpi.test.ts`, 17).
+- Integration (`tests/integration/kpi.test.ts`, 13): the history trigger and its append-only
+  rule, each scope, restricted work excluded from Admin reports but counted in a person's
+  utilisation, corrections after a day is closed, scorecard visibility, notes and settings,
+  exports built with the requester's access and downloadable only by them, schedules.
+- End to end (`tests/e2e/reports.spec.ts`, 7): KPIs and definitions, URL filters, table view,
+  restricted workspace absent for an Admin outside it, an export built and downloaded,
+  manager scopes, a person's own scorecard (another person's is a 404) and a manager's note.
+  The dashboard, scorecard and Admin → Scorecards pass axe in light and dark.
+
+### Bugs found and fixed during the phase
+
+- The inline theme script was blocked by the Content-Security-Policy on every page since the
+  Release 1 hardening (D64).
+- Charts on review: a zero change showed as a red "+0%" (now "No change"), tiles were one
+  column on phones (now two), the heatmap overflowed narrow screens, week labels overlapped,
+  and heatmap cells had an ARIA label on an element without a role (axe).
+- **Load test with reports**: the first run failed every target, because an organisation
+  dashboard at 100,000 tasks took the database for about 1.4 s and starved every other page.
+  Fixed by merging its table scans, a 60-second shared cache keyed by exactly what the viewer
+  may see, and counting the scorecard's peer median in the database (D65).
+- **Inbox missed its LCP budget** (3.2 s against 2 s): the push-notification strip appears
+  after hydration and had become the largest paint. Its text is now short enough that a
+  server-rendered row is always the largest paint (about 0.65 s). Blocked notifications get
+  the same short strip, linking to the full explanation in Settings.
+- The seed first left some history follow-ups "missed", which put a reply popup over every
+  page for Sara and broke unrelated end-to-end tests. They are now closed with their task, as
+  the app does.
+- **The unexplained integration flake from Release 1 is explained**: the urgent-email sweep
+  covers every org and takes 200 rows at a time, and unread urgent notifications left by
+  earlier runs pile up in the test database. Once the backlog passed 200, the test's own
+  notification could miss the batch, and its exact counts also included other orgs' rows. The
+  test now clears the older backlog first and checks only its own notification and mail; it
+  then failed in no run (five full runs). Production is unaffected: the job runs every minute,
+  so its backlog is never older than that.
+
+### Checks
+
+Unit 203, integration 208 (+5 todo; new `kpi.test.ts`, 14 tests; two full runs), end-to-end 70
+(desktop + phone; new `reports.spec.ts`, axe light and dark on the dashboard, scorecard and
+Admin → Scorecards). Lint, format and typecheck clean. Migrations: no drift; the one new
+migration adds tables, two triggers and a backfill, with no destructive statements. `pnpm audit
+--prod --audit-level high`: no known vulnerabilities. JS budget: 14 pages including
+`/scorecard`; heaviest 192.1 KB gzip of 200 KB (a project with a task open, unchanged),
+dashboard 172.7 KB, scorecard 170.9 KB. Lighthouse passes signed in (13 pages, 5 runs each)
+and signed out with no warnings on the final run (earlier runs this phase had total-blocking-
+time warnings of 206–248 ms against the 200 ms warning line). Load test on a freshly seeded
+scale database (500 people, 100,000 tasks), now with two dashboard targets and the scorecard:
+all 17 targets within budget, worst read p95 176 ms (the Admin dashboard; budget 300), worst
+write p95 54 ms (budget 500).
+
+### Notes
+
+- `db:seed --reset` on a development database leaves the old status-history rows behind:
+  the table is append-only and has no foreign key to tasks, so they stay, unreachable, once
+  their tasks are deleted. Harmless (every report joins through tasks); production never
+  resets.
+- My Tasks renders every assigned task on one page. A freshly seeded scale database gives the member
+  about 260 tasks, within budget (p95 149 ms), but each load-test run adds about 55 more, and
+  on a scale database reused for several runs (685 tasks) the page grew to 2 MB of HTML and
+  went over budget. The nightly CI run reseeds, so it isn't affected. Paging My Tasks like
+  large projects (D51) is a follow-up for phase 9's polish.
+- Scheduled emailed reports are Release 2 in the spec; they are built now because they reuse
+  the export path, and email waits for the provider.
+
+### Still open
+
+- From Release 1: production deploy (hosting choice and GitHub repository), email provider
+  and VAPID keys, a manual screen-reader pass.
+
 ## Release 1 checks (four of five done; production deploy waiting on hosting)
 
 Full write-up: `docs/release-1.md`. Decisions D51–D57.

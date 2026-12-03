@@ -51,10 +51,10 @@ test.describe("phase 0 screens, part 2", () => {
 
   test("dashboard chart has a table view", async ({ page }) => {
     await page.goto("/dashboard");
-    const panel = page.getByRole("region", { name: "Tasks done per week" });
+    const panel = page.getByRole("region", { name: "Done per week" });
     await expect(panel.getByRole("group", { name: /Tasks done per week/ })).toBeVisible();
     await panel.getByRole("button", { name: "Table" }).click();
-    await expect(panel.getByRole("row", { name: /Nov 30/ })).toContainText("23");
+    await expect(panel.getByRole("table", { name: "Tasks done per week" })).toBeVisible();
   });
 
   test("who is tracked follows the precedence rules (§5.1)", async ({ page }) => {

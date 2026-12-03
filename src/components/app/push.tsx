@@ -6,6 +6,7 @@
  * that, and on iPhone and iPad we explain that the app must be added to the home screen first.
  */
 import { BellOff, BellRing, Smartphone } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -111,12 +112,14 @@ export function PushControl({
   if (state === "loading")
     return compact ? null : <p className="text-fg-subtle text-sm">Checking this device…</p>;
   if (compact && (state === "on" || state === "unsupported")) return null;
-  // The Inbox shows a slim one-line strip, so it never becomes the page's largest paint.
+  // The Inbox shows short one-line strips. They appear after hydration, so they must stay
+  // smaller than any server-rendered row or they become the page's largest paint (LCP).
+  // The full explanations live in Settings → Notifications.
   if (compact && state === "off")
     return (
       <div className="text-fg-muted flex flex-wrap items-center gap-2 text-xs">
         <BellRing className="text-accent-text size-3.5" aria-hidden />
-        <span>Get notified on this device when the app is closed.</span>
+        <span>Device notifications are off.</span>
         <button
           type="button"
           onClick={() => void enable()}
@@ -124,6 +127,25 @@ export function PushControl({
         >
           Turn on
         </button>
+        {onDismiss && (
+          <button type="button" onClick={onDismiss} className="hover:text-fg hover:underline">
+            Not now
+          </button>
+        )}
+      </div>
+    );
+
+  if (compact && state === "denied")
+    return (
+      <div className="text-fg-muted flex flex-wrap items-center gap-2 text-xs">
+        <BellOff className="text-warning size-3.5" aria-hidden />
+        <span>Device notifications are blocked.</span>
+        <Link
+          href="/settings/notifications"
+          className="text-accent-text font-medium hover:underline"
+        >
+          How to allow them
+        </Link>
         {onDismiss && (
           <button type="button" onClick={onDismiss} className="hover:text-fg hover:underline">
             Not now

@@ -17,7 +17,7 @@ export function Panel({
 }) {
   const [showTable, setShowTable] = useState(false);
   return (
-    <section className="bg-bg px-4 py-4 sm:px-6" aria-label={title}>
+    <section className="bg-bg min-w-0 px-4 py-4 sm:px-6" aria-label={title}>
       <div className="mb-3 flex items-start justify-between gap-2">
         <div>
           <h2 className="text-sm font-medium">{title}</h2>

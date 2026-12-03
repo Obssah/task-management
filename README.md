@@ -76,19 +76,20 @@ docker compose --profile app up --build
 
 ## Environment variables
 
-| Name                                                                    | Used by       | Notes                                              |
-| ----------------------------------------------------------------------- | ------------- | -------------------------------------------------- |
-| `DATABASE_URL`                                                          | web, worker   | PostgreSQL connection string                       |
-| `REDIS_URL`                                                             | all           |                                                    |
-| `REALTIME_SECRET`                                                       | web, realtime | Signs realtime connection tokens. Secret.          |
-| `BETTER_AUTH_SECRET`                                                    | web           | Signs session cookies. 32+ random bytes. Secret.   |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                              | web           | Optional Google sign-in                            |
-| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID` | web           | Optional Microsoft sign-in                         |
-| `AUTH_RATE_LIMIT`                                                       | web           | `off` only for the end-to-end suite                |
-| `APP_URL`                                                               | web, realtime | Public URL: auth, invitation links, allowed origin |
-| `REALTIME_PORT`                                                         | realtime      | Default 3001                                       |
-| `NEXT_PUBLIC_REALTIME_URL`                                              | web (browser) | Where browsers connect for realtime                |
-| `WORKER_HEALTH_PORT`                                                    | worker        | Default 3002                                       |
+| Name                                                                    | Used by       | Notes                                                  |
+| ----------------------------------------------------------------------- | ------------- | ------------------------------------------------------ |
+| `DATABASE_URL`                                                          | web, worker   | PostgreSQL connection string                           |
+| `REDIS_URL`                                                             | all           |                                                        |
+| `REALTIME_SECRET`                                                       | web, realtime | Signs realtime connection tokens. Secret.              |
+| `BETTER_AUTH_SECRET`                                                    | web           | Signs session cookies. 32+ random bytes. Secret.       |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                              | web           | Optional Google sign-in                                |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID` | web           | Optional Microsoft sign-in                             |
+| `AUTH_RATE_LIMIT`                                                       | web           | `off` only for the end-to-end suite                    |
+| `KPI_CACHE_SECONDS`                                                     | web, worker   | Dashboard cache in Redis, default 60; `0` turns it off |
+| `APP_URL`                                                               | web, realtime | Public URL: auth, invitation links, allowed origin     |
+| `REALTIME_PORT`                                                         | realtime      | Default 3001                                           |
+| `NEXT_PUBLIC_REALTIME_URL`                                              | web (browser) | Where browsers connect for realtime                    |
+| `WORKER_HEALTH_PORT`                                                    | worker        | Default 3002                                           |
 
 Secrets come from the environment only. Never commit `.env`.
 

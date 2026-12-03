@@ -479,3 +479,106 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
   chosen locally so "Connection lost" can be dismissed later. Every page is about 9 KB
   lighter; the heaviest (a project with a task open) went from 200.9 KB to 192.1 KB, which
   pays for this release's keyboard and paging work and leaves room for the next feature.
+
+## D58. Status history is written by the database
+
+- Cycle time, reopen rate and blocked time need every status change with its time. The audit
+  log has moves, but it is retention-limited (D47) and tasks also change status through bulk
+  edits, moves between workspaces and recurrence. A Postgres trigger on `tasks.status_id`
+  writes `task_status_changes` (from/to status and category, who, when) on every change,
+  whatever code path made it, so the history can't miss one.
+- The table is append-only (a BEFORE UPDATE OR DELETE trigger raises), like the audit log,
+  and is outside audit retention: KPIs for closed periods depend on it.
+- The migration backfills existing tasks from the audit log's moves plus a creation row, a
+  synthetic "first active" row where the task has `first_active_at` but no logged move, and a
+  current-status row, so phase 1–6 data has usable cycle times.
+
+## D59. Snapshots and corrections
+
+- A worker job runs hourly at minute 7 and closes every day that has ended in each org's
+  timezone (the first run backfills 730 days). Closing a day writes one fact per task
+  completed that day (`kpi_task_facts`) and per person, project and day of logged time
+  (`kpi_time_facts`).
+- Each run also rechecks the last 30 closed days. If a fact changed (a reopen, a late time
+  entry, a corrected estimate), it writes a new fact that supersedes the old one, with the
+  reason "Changed after the day was closed", instead of rewriting it. Reports show a note
+  when a period includes adjustments.
+- Reports read facts for closed days and compute the open day (today) live, so numbers
+  don't jump at midnight and today is never stale.
+
+## D60. Who sees which report
+
+- Scopes follow §9: Organisation for Admins (every workspace they can see; restricted
+  workspaces they are not in are left out entirely, not shown as zero), Workspaces for
+  Workspace Managers (the ones they manage), Team for reporting managers (direct reports) and
+  Me for everyone. The page offers only the scopes the person has.
+- Filters are checked against the scope on the server: a workspace, project or person
+  outside it is dropped, so a hand-edited URL can't widen a report.
+- Time in restricted workspaces still counts towards a person's utilisation in the Team and
+  Me scopes (their hours are real, §2.3) but shows only as one "Restricted work" line.
+
+## D61. Scorecard formula
+
+- Five components, each 0–100: on-time rate; estimate accuracy (100 at a ratio of 1, falling
+  linearly to 0 at 0 or 2); throughput against the median of people with work in the same
+  workspaces, capped at 100; reopen (100 minus the reopen rate); responsiveness (share of
+  follow-up requests answered). The score is the weighted mean of the components that have data.
+- Weights are set by Admins (default all equal; all-zero is refused) along with the minimum
+  sample (default 5 completed tasks); both changes are audited. Below the sample the card
+  shows the count and no score.
+- Always shown as a six-month trend with its components and the manager's context notes, never
+  a bare number and never alongside other people's scores. Visible to the person, their
+  reporting managers and Admins. Only work in workspaces the viewer can see is counted, so a
+  manager's view of a report can be lower than the report's own view, and the card says so.
+- "Blocked time" is time in any PAUSED status (Blocked and On hold); workflows define statuses
+  by category, so we can't tell the two apart reliably in custom workflows.
+
+## D62. Exports and scheduled reports
+
+- An export is an audited request (`report.export`, at most five pending per person). The
+  worker builds it with the requester's access at the time it runs, not at the time of the
+  request, and the file can be downloaded only by its owner (`report.download`). Files expire
+  after 7 days and their contents are erased.
+- CSV, XLSX and PDF. The PDF writer is ~200 lines in `src/lib/pdf.ts` (standard fonts, tables
+  that run over pages); a PDF library would have been several hundred KB in the worker for
+  tables of text.
+- Scheduled reports (weekly on Monday or monthly on the 1st, 07:00 in the org timezone) are
+  built early because they reuse the same export path. Until an email provider exists they
+  arrive as an in-app "Report ready" notification with the download link; the trigger is
+  already marked for email.
+
+## D63. Charts
+
+- Hand-written SVG and HTML charts (line, bars, horizontal bars, heatmap; 20 KB of source in
+  all, and only the line and bar charts ship to the browser) instead of a chart library, which
+  would cost tens of KB gzip on a page that has to stay under 200 KB.
+- Colours are tokens: series-1 blue and series-2 orange, a five-step blue ramp for the heatmap,
+  with dark-mode steps chosen separately. Every chart has a legend (when it has two series),
+  direct labels, a hover or focus tooltip, keyboard access and a table view.
+
+## D64. Theme script and CSP
+
+- The inline script that sets light or dark before first paint was blocked by the
+  Content-Security-Policy since the Release 1 hardening (D54), causing a flash of the wrong
+  theme and a console error on every page. The layout now passes the request nonce to the
+  theme provider.
+
+## D65. Reports at seed scale
+
+- The first load test with reports in it failed every target: an organisation-wide dashboard
+  at 100,000 tasks made seven full passes over the tasks table and two over the status
+  history (about 1.4 s of database time), and at 10 requests a second those queries took the
+  whole connection pool, so every other page queued behind them.
+- Open work by status, workload per person and overdue ageing now come from one pass
+  (grouping sets); the burnup's starting scope and daily additions from another; paused time
+  reads only tasks that were ever paused. A cold organisation dashboard is now about 0.5 s.
+  This also fixed overdue counts, which had been capped at 20,000 rows.
+- Computed dashboards are cached in Redis for 60 seconds (`KPI_CACHE_SECONDS`), keyed by the
+  org, the exact workspaces and people the scope covers, and the filters, never by viewer, so
+  two people share an entry only when they would see the same numbers. The page shows the
+  time the figures were computed. The integration suite turns the cache off; one test checks
+  the sharing rule.
+- The scorecard's peer median now counts completions per person in the database instead of
+  loading every peer's facts (299 ms to about 60 ms at scale).
+- The scale seed closes its days again after adding its data. Before, reports at scale read
+  snapshots taken without it, which made the load test far too easy.

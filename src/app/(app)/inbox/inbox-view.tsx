@@ -20,6 +20,7 @@ import {
   Timer,
   UserPlus,
   UserX,
+  FileDown,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -52,6 +53,7 @@ const ICONS: Record<string, LucideIcon> = {
   timer_auto_paused: Timer,
   reassignment_needed: UserX,
   access_removed: UserX,
+  report_ready: FileDown,
 };
 
 const SNOOZE = [

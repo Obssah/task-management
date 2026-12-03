@@ -135,6 +135,12 @@ const targets = [
   { kind: "read", name: "Inbox (page)", run: () => get("/inbox", admin) },
   { kind: "read", name: "Needs attention (page)", run: () => get("/attention", admin) },
   { kind: "read", name: "Dashboard (page)", run: () => get("/dashboard", admin) },
+  {
+    kind: "read",
+    name: "Dashboard, 12 weeks (page)",
+    run: () => get("/dashboard?range=12w", admin),
+  },
+  { kind: "read", name: "Scorecard, member (page)", run: () => get("/scorecard", member) },
   { kind: "read", name: "Audit log (page)", run: () => get("/admin?section=audit", admin) },
   {
     kind: "read",

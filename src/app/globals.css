@@ -41,6 +41,15 @@
   --duration: 160ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
 
+  /* Charts (§9): categorical slots 1–2 and a one-hue sequential ramp for the heatmap. */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --heat-1: #cce3fd;
+  --heat-2: #9dc8f7;
+  --heat-3: #519ced;
+  --heat-4: #2370cd;
+  --heat-5: #0e3d7e;
+
   color-scheme: light;
 }
 
@@ -74,6 +83,14 @@
     --neutral: oklch(0.7 0.01 260);
     --neutral-subtle: oklch(0.26 0.006 260);
     --shadow-float: 0 8px 24px -4px oklch(0 0 0 / 0.5), 0 0 0 1px oklch(1 0 0 / 0.06);
+    --series-1: #338ced;
+    --series-2: #e76624;
+    /* Dark: low values recede toward the surface, high values step lighter. */
+    --heat-1: #0e3d7e;
+    --heat-2: #1757ac;
+    --heat-3: #2370cd;
+    --heat-4: #338ced;
+    --heat-5: #9dc8f7;
     color-scheme: dark;
   }
 }
@@ -107,6 +124,14 @@
   --neutral: oklch(0.7 0.01 260);
   --neutral-subtle: oklch(0.26 0.006 260);
   --shadow-float: 0 8px 24px -4px oklch(0 0 0 / 0.5), 0 0 0 1px oklch(1 0 0 / 0.06);
+  --series-1: #338ced;
+  --series-2: #e76624;
+  /* Dark: low values recede toward the surface, high values step lighter. */
+  --heat-1: #0e3d7e;
+  --heat-2: #1757ac;
+  --heat-3: #2370cd;
+  --heat-4: #338ced;
+  --heat-5: #9dc8f7;
   color-scheme: dark;
 }
 
@@ -138,6 +163,13 @@
   --color-info-subtle: var(--info-subtle);
   --color-neutral: var(--neutral);
   --color-neutral-subtle: var(--neutral-subtle);
+  --color-series-1: var(--series-1);
+  --color-series-2: var(--series-2);
+  --color-heat-1: var(--heat-1);
+  --color-heat-2: var(--heat-2);
+  --color-heat-3: var(--heat-3);
+  --color-heat-4: var(--heat-4);
+  --color-heat-5: var(--heat-5);
   --radius-DEFAULT: var(--radius);
   --radius-md: var(--radius);
   --shadow-float: var(--shadow-float);

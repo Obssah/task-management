@@ -78,7 +78,22 @@ export const ENTRY_POINTS: Record<string, Guard> = {
   "src/app/(app)/attention/page.tsx": {
     policy: "taskWhere(actor) ∩ (managed workspaces ∪ reports' tasks); approvals waiting on self",
   },
-  "src/app/(app)/dashboard/page.tsx": "sample-data",
+  "src/app/(app)/dashboard/page.tsx": {
+    policy:
+      "kpi scope: Admin org (workspaceWhere), managed workspaces, direct reports, self; filters checked against scope; aggregates only; restricted time as one line (§2.3)",
+  },
+  "src/app/(app)/scorecard/page.tsx": {
+    policy:
+      "canSeeScorecard: self, reporting manager, managing workspace Manager, Admin → 404; facts in workspaceWhere(actor)",
+  },
+  "src/app/actions/reports.ts": {
+    policy:
+      "exports/schedules: own, rate-limited, built with the owner's access at run time; notes: canNoteScorecard; settings: Admin",
+  },
+  "src/app/api/exports/route.ts": "session",
+  "src/app/api/exports/[exportId]/route.ts": {
+    policy: "owner only → 404; expired → 410; download audited",
+  },
   "src/app/(app)/admin/page.tsx": {
     policy: "orgRole ADMIN | SUPER_ADMIN else 404; workspaceWhere(actor) unless Super Admin",
   },

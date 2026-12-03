@@ -20,6 +20,8 @@ import { runRetention } from "../src/server/retention";
 import { runDueReminders } from "../src/server/reminders";
 import { purgeTrash, runScheduledRecurrences } from "../src/server/tasks/service";
 import { runForgottenTimers } from "../src/server/time/timers";
+import { runExports, runReportSchedules } from "../src/server/kpi/exports";
+import { runKpiSnapshots } from "../src/server/kpi/facts";
 
 async function main() {
   assertDeployEnv("worker");
@@ -68,6 +70,15 @@ async function main() {
   // §7.3 follow-ups, §7.4 approval reminders/escalation, §8.1 due reminders, §8.2 urgent
   // email fallback, §8.1 digests. Each is idempotent, so a repeated run does no harm.
   await queue.upsertJobScheduler("collaboration", { every: 60_000 }, { name: "collaboration" });
+  // §9 nightly KPI snapshot. Hourly, so each organisation's day closes soon after its own
+  // midnight; a day already closed is only re-checked for corrections.
+  await queue.upsertJobScheduler(
+    "kpi-snapshot",
+    { pattern: "7 * * * *" },
+    { name: "kpi-snapshot" },
+  );
+  // §9 exports are background jobs; scheduled reports queue exports when due.
+  await queue.upsertJobScheduler("exports", { every: 2_000 }, { name: "exports" });
 
   const worker = new Worker(
     "system",
@@ -76,6 +87,11 @@ async function main() {
       if (job.name === "audit-retention") return { orgs: await runRetention(prisma) };
       if (job.name === "recurrences") return { created: await runScheduledRecurrences() };
       if (job.name === "trash-purge") return { purged: await purgeTrash() };
+      if (job.name === "kpi-snapshot") return await runKpiSnapshots(new Date(), prisma);
+      if (job.name === "exports") {
+        const scheduled = await runReportSchedules(prisma);
+        return { scheduled, built: await runExports(prisma) };
+      }
       if (job.name === "collaboration") {
         const now = new Date();
         return {

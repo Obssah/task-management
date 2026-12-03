@@ -117,6 +117,13 @@ export const TRIGGERS = {
     email: true,
     canBeMandatory: false,
   },
+  report_ready: {
+    label: "Report ready",
+    priority: "LOW",
+    push: false,
+    email: true,
+    canBeMandatory: false,
+  },
 } as const satisfies Record<string, TriggerDef>;
 
 export type TriggerKind = keyof typeof TRIGGERS;

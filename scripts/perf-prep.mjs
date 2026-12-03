@@ -37,6 +37,7 @@ const paths = [
   "/attention",
   "/timesheet",
   "/dashboard",
+  "/scorecard",
   "/admin",
 ];
 mkdirSync(".lighthouseci", { recursive: true });

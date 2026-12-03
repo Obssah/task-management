@@ -10,7 +10,9 @@
  */
 import { PrismaClient, type Prisma, type Priority } from "@prisma/client";
 import { hashPassword } from "../src/server/passwords";
+import { snapshotOrg } from "../src/server/kpi/facts";
 import { createDefaultWorkflow } from "../src/server/workflow";
+import { seedHistory } from "./seed-history";
 
 export const DEMO_ORG_ID = "00000000-0000-4000-8000-000000000001";
 export const DEMO_PASSWORD = "demo-password-123";
@@ -234,6 +236,15 @@ async function reset() {
   const org = DEMO_ORG_ID;
   // Children first. The audit log is append-only and the demo org writes none during seeding.
   await prisma.timeEntry.deleteMany({ where: { orgId: org } });
+  // Phase 7 reports. Status history is append-only and keyed by task id, so the old rows stay
+  // behind, unreachable once their tasks are gone.
+  await prisma.kpiTaskFact.deleteMany({ where: { orgId: org } });
+  await prisma.kpiTimeFact.deleteMany({ where: { orgId: org } });
+  await prisma.kpiSnapshotDay.deleteMany({ where: { orgId: org } });
+  await prisma.exportJob.deleteMany({ where: { orgId: org } });
+  await prisma.reportSchedule.deleteMany({ where: { orgId: org } });
+  await prisma.scorecardNote.deleteMany({ where: { orgId: org } });
+  await prisma.followUpRequest.deleteMany({ where: { orgId: org } });
   // Phase 6 telemetry.
   await prisma.taskView.deleteMany({ where: { orgId: org } });
   await prisma.userActivity.deleteMany({ where: { orgId: org } });
@@ -424,13 +435,40 @@ async function main() {
         ],
       });
       await seedActivity(tx, ids, taskIds);
+      // §9: sixteen weeks of finished work for the dashboard and scorecards.
+      const history = await seedHistory(
+        tx,
+        DEMO_ORG_ID,
+        ids,
+        [
+          { key: "WEB", people: ["sara", "daniel", "abebe"] },
+          { key: "MOB", people: ["sara", "daniel"] },
+          { key: "ONB", people: ["abebe", "daniel"] },
+          { key: "BRD", people: ["hanna", "sara"] },
+        ].map((p) => ({ ...p, ...projectIds[p.key]!, people: p.people as never })),
+      );
+      await tx.scorecardNote.create({
+        data: {
+          orgId: DEMO_ORG_ID,
+          subjectId: ids.daniel,
+          authorId: ids.sara,
+          period: new Date().toISOString().slice(0, 7),
+          body: "Picked up the onboarding work mid-month while Yonas was out; estimates on that were rough.",
+        },
+      });
       for (const [key, p] of Object.entries(projectIds)) {
-        const max = Math.max(0, ...TASKS.filter((t) => t.project === key).map((t) => t.number));
+        const max = Math.max(
+          0,
+          history.counters.get(key) ?? 0,
+          ...TASKS.filter((t) => t.project === key).map((t) => t.number),
+        );
         await tx.project.update({ where: { id: p.id }, data: { nextNumber: max + 1 } });
       }
     },
-    { timeout: 30_000 },
+    { timeout: 120_000 },
   );
+  // Close the past days now, as the nightly job would.
+  await snapshotOrg(prisma, { id: DEMO_ORG_ID, timezone: "Africa/Addis_Ababa" });
   console.log(`Seed applied. Demo users sign in with password "${DEMO_PASSWORD}".`);
 }
 

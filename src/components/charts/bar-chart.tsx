@@ -49,6 +49,8 @@ export function BarChart({
   const slot = plotW / data.length;
   const barW = Math.min(40, slot - 2 - slot * 0.35);
   const y = (v: number) => 8 + plotH - (v / max) * plotH;
+  const longest = Math.max(1, ...data.map((d) => d.label.length));
+  const labelEvery = Math.max(1, Math.ceil((longest * 6.5 + 8) / slot));
 
   if (showTable) {
     return (
@@ -130,13 +132,16 @@ export function BarChart({
               <path
                 d={`M${x0},${base} V${top + r} Q${x0},${top} ${x0 + r},${top} H${x1 - r} Q${x1},${top} ${x1},${top + r} V${base} Z`}
                 className={cn(
-                  "fill-accent transition-opacity",
+                  "fill-series-1 transition-opacity",
                   active != null && active !== i && "opacity-40",
                 )}
               />
-              <text x={cx} y={H - 6} textAnchor="middle" className="fill-fg-subtle text-[11px]">
-                {d.label}
-              </text>
+              {/* On narrow charts only every few labels fit; the tooltip and table give all. */}
+              {(i % labelEvery === 0 || i === data.length - 1) && (
+                <text x={cx} y={H - 6} textAnchor="middle" className="fill-fg-subtle text-[11px]">
+                  {d.label}
+                </text>
+              )}
             </g>
           );
         })}

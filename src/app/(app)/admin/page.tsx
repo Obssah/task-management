@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Activity, Clock, Layers, ScrollText, Shield, Users } from "lucide-react";
+import { Activity, Clock, Gauge, Layers, ScrollText, Shield, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/misc";
@@ -12,7 +12,9 @@ import { trackingSettings, whoIsTracked } from "@/server/time/tracking";
 import { activitySettings } from "@/server/activity";
 import { listAuditLog } from "@/server/audit-log";
 import { listLeave } from "@/server/privacy";
+import { parseWeights } from "@/lib/domain/kpi";
 import { ActivitySection } from "./activity-section";
+import { ScorecardSection } from "./scorecard-section";
 import { TrackingSection } from "./admin";
 import { AuditSection, type AuditFilterView } from "./audit-section";
 import { SecuritySection } from "./security-section";
@@ -21,7 +23,8 @@ import { WorkspacesSection, type AdminWorkspace } from "./workspaces-section";
 
 export const metadata: Metadata = { title: "Admin settings" };
 
-type Section = "users" | "workspaces" | "security" | "tracking" | "activity" | "audit";
+type Section =
+  "users" | "workspaces" | "security" | "tracking" | "activity" | "scorecards" | "audit";
 
 export default async function AdminPage({
   searchParams,
@@ -39,6 +42,7 @@ export default async function AdminPage({
     ...(isSuper ? [{ id: "security" as const, label: "Security", icon: Shield }] : []),
     { id: "tracking", label: "Time tracking", icon: Clock },
     { id: "activity", label: "Activity and privacy", icon: Activity },
+    { id: "scorecards", label: "Scorecards", icon: Gauge },
     { id: "audit", label: "Audit log", icon: ScrollText },
   ];
   const section: Section = sections.some((s) => s.id === requested) ? requested! : "users";
@@ -78,6 +82,7 @@ export default async function AdminPage({
           {section === "security" && isSuper && <SecurityData orgId={user.orgId} />}
           {section === "tracking" && <TrackingData />}
           {section === "activity" && <ActivityData orgId={user.orgId} />}
+          {section === "scorecards" && <ScorecardData orgId={user.orgId} />}
           {section === "audit" && <AuditData params={params} />}
         </div>
       </div>
@@ -260,4 +265,17 @@ async function AuditData({ params }: { params: Record<string, string | undefined
     }),
   ]);
   return <AuditSection initial={rows} filter={filter} people={people} pageSize={AUDIT_PAGE} />;
+}
+
+async function ScorecardData({ orgId }: { orgId: string }) {
+  const org = await prisma.organization.findUniqueOrThrow({
+    where: { id: orgId },
+    select: { scorecardWeights: true, scorecardMinSample: true },
+  });
+  return (
+    <ScorecardSection
+      weights={parseWeights(org.scorecardWeights)}
+      minSample={org.scorecardMinSample}
+    />
+  );
 }

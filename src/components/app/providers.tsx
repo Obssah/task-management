@@ -4,13 +4,15 @@ import { ThemeProvider } from "next-themes";
 import type { ReactNode } from "react";
 import { LazyToaster } from "@/lib/toast";
 
-export function Providers({ children }: { children: ReactNode }) {
+export function Providers({ children, nonce }: { children: ReactNode; nonce?: string }) {
   return (
     <ThemeProvider
       attribute="data-theme"
       defaultTheme="system"
       enableSystem
       disableTransitionOnChange
+      // The theme script runs before paint; under the CSP it needs this request's nonce.
+      nonce={nonce}
     >
       {children}
       {/* §8.2 toasts: bottom-right, 6 s, pause on hover, max 3 visible. */}

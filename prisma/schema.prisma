@@ -132,6 +132,10 @@ model Organization {
   /// §6.3 retention, in days.
   auditRetentionDays    Int          @default(3650) @map("audit_retention_days")
   activityRetentionDays Int          @default(365) @map("activity_retention_days")
+  /// §9 scorecard: admin weights per component (onTime, accuracy, throughput, reopen,
+  /// responsiveness; any non-negative numbers) and the minimum sample of completed tasks.
+  scorecardWeights      Json         @default("{\"onTime\":1,\"accuracy\":1,\"throughput\":1,\"reopen\":1,\"responsiveness\":1}") @map("scorecard_weights")
+  scorecardMinSample    Int          @default(5) @map("scorecard_min_sample")
   createdAt             DateTime     @default(now()) @map("created_at")
 
   users       User[]
@@ -1229,4 +1233,164 @@ model Leave {
 
   @@index([orgId, userId])
   @@map("leave")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phase 7: KPIs, snapshots, exports, scheduled reports (SPEC.md §9)
+
+/// Every status change of every task, written by the `task_status_history` trigger so that
+/// no code path can skip it. Rows from before phase 7 were rebuilt from the audit log
+/// (`backfilled`). Append-only; feeds cycle time, reopen rate and blocked time.
+model TaskStatusChange {
+  id           String          @id @default(uuid()) @db.Uuid
+  orgId        String          @map("org_id") @db.Uuid
+  taskId       String          @map("task_id") @db.Uuid
+  fromStatusId String?         @map("from_status_id") @db.Uuid
+  toStatusId   String          @map("to_status_id") @db.Uuid
+  fromCategory StatusCategory? @map("from_category")
+  toCategory   StatusCategory  @map("to_category")
+  toName       String          @map("to_name")
+  at           DateTime        @default(now())
+  backfilled   Boolean         @default(false)
+
+  @@index([taskId, at])
+  @@index([orgId, at])
+  @@map("task_status_changes")
+}
+
+/// Nightly snapshot (§9): one row per task completed on an org-local day. A later correction
+/// adds a new row that `supersedes` the old one; both are kept and reports mark the change.
+model KpiTaskFact {
+  id             String    @id @default(uuid()) @db.Uuid
+  orgId          String    @map("org_id") @db.Uuid
+  day            String
+  taskId         String    @map("task_id") @db.Uuid
+  workspaceId    String    @map("workspace_id") @db.Uuid
+  projectId      String    @map("project_id") @db.Uuid
+  /// Delivery KPIs credit the accountable assignee.
+  userId         String?   @map("user_id") @db.Uuid
+  priority       Priority
+  labels         String[]  @default([])
+  completedAt    DateTime  @map("completed_at")
+  dueAt          DateTime? @map("due_at")
+  leadMin        Int       @map("lead_min")
+  cycleMin       Int?      @map("cycle_min")
+  /// Cycle time without time spent paused.
+  cycleActiveMin Int?      @map("cycle_active_min")
+  baselineMin    Int?      @map("baseline_min")
+  estimateMin    Int?      @map("estimate_min")
+  loggedMin      Int       @map("logged_min")
+  supersedesId   String?   @map("supersedes_id") @db.Uuid
+  supersededAt   DateTime? @map("superseded_at")
+  reason         String?
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([orgId, day])
+  @@index([taskId])
+  @@map("kpi_task_facts")
+}
+
+/// Nightly snapshot of logged time: minutes per person, task and org-local day. Time KPIs
+/// credit whoever logged the time. Corrections supersede, as for task facts.
+model KpiTimeFact {
+  id           String    @id @default(uuid()) @db.Uuid
+  orgId        String    @map("org_id") @db.Uuid
+  day          String
+  userId       String    @map("user_id") @db.Uuid
+  taskId       String    @map("task_id") @db.Uuid
+  workspaceId  String    @map("workspace_id") @db.Uuid
+  projectId    String    @map("project_id") @db.Uuid
+  minutes      Int
+  supersedesId String?   @map("supersedes_id") @db.Uuid
+  supersededAt DateTime? @map("superseded_at")
+  reason       String?
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([orgId, day])
+  @@index([userId, day])
+  @@map("kpi_time_facts")
+}
+
+/// Which org-local days have been snapshotted (closed). Reports read facts for these days.
+model KpiSnapshotDay {
+  orgId     String   @map("org_id") @db.Uuid
+  day       String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@id([orgId, day])
+  @@map("kpi_snapshot_days")
+}
+
+/// §9 manager context notes on a person's scorecard; the person scored can read them.
+model ScorecardNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  subjectId String   @map("subject_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  /// The month the note is about, YYYY-MM.
+  period    String
+  body      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([subjectId, period])
+  @@map("scorecard_notes")
+}
+
+enum ExportFormat {
+  CSV
+  XLSX
+  PDF
+}
+
+enum ExportState {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+/// §9 exports: run by the worker with the requester's access at run time, audited, and
+/// downloadable by the requester until `expiresAt`.
+model ExportJob {
+  id         String       @id @default(uuid()) @db.Uuid
+  orgId      String       @map("org_id") @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  scheduleId String?      @map("schedule_id") @db.Uuid
+  format     ExportFormat
+  params     Json
+  state      ExportState  @default(QUEUED)
+  fileName   String?      @map("file_name")
+  data       Bytes?
+  error      String?
+  expiresAt  DateTime?    @map("expires_at")
+  createdAt  DateTime     @default(now()) @map("created_at")
+  finishedAt DateTime?    @map("finished_at")
+
+  @@index([userId, createdAt])
+  @@index([state, createdAt])
+  @@map("export_jobs")
+}
+
+enum ReportCadence {
+  WEEKLY
+  MONTHLY
+}
+
+/// Scheduled reports: the worker runs the saved report on schedule, with the owner's access
+/// at that moment, and delivers a download link to their inbox.
+model ReportSchedule {
+  id        String        @id @default(uuid()) @db.Uuid
+  orgId     String        @map("org_id") @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  name      String
+  params    Json
+  format    ExportFormat
+  cadence   ReportCadence
+  nextRunAt DateTime      @map("next_run_at")
+  lastRunAt DateTime?     @map("last_run_at")
+  createdAt DateTime      @default(now()) @map("created_at")
+
+  @@index([nextRunAt])
+  @@index([userId])
+  @@map("report_schedules")
 }

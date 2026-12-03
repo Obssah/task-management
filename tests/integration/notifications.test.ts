@@ -203,19 +203,26 @@ describe("§8.2 push: closed app vs focused tab", () => {
     const t0 = new Date();
     await send("follow_up_due", "other", t);
     await h.drain(t0);
-    const before = h.mail.length;
-    expect(
-      await emailUnreadUrgent({ ...h.deps, now: () => new Date(t0.getTime() + 10 * 60_000) }),
-    ).toBe(0);
-    const n = await emailUnreadUrgent({
-      ...h.deps,
-      now: () => new Date(t0.getTime() + 16 * 60_000),
-    });
-    expect(n).toBeGreaterThanOrEqual(1);
-    expect(h.mail.length).toBeGreaterThan(before);
-    expect(
-      await emailUnreadUrgent({ ...h.deps, now: () => new Date(t0.getTime() + 30 * 60_000) }),
-    ).toBe(0);
+    // The sweep covers every org and takes 200 rows at a time, and unread urgent rows from
+    // earlier runs of the suite stay in the test database. Clear that backlog first (it is all
+    // older than this test's notification), then look only at this notification and mail.
+    const mine = { userId: h.users.other!, taskId: t, kind: "follow_up_due" };
+    const to = (await prisma.user.findUniqueOrThrow({ where: { id: h.users.other! } })).email;
+    const mailed = () => h.mail.filter((m) => m.to === to).length;
+    const emailedAt = async () =>
+      (await prisma.notification.findFirstOrThrow({ where: mine })).emailedAt;
+    const at = (min: number) => () => new Date(t0.getTime() + min * 60_000);
+
+    while ((await emailUnreadUrgent({ ...h.deps, now: at(10) })) > 0);
+    expect(await emailedAt()).toBeNull();
+    const before = mailed();
+    await emailUnreadUrgent({ ...h.deps, now: at(16) });
+    expect(await emailedAt()).toEqual(at(16)());
+    const after = mailed();
+    expect(after).toBeGreaterThan(before);
+    await emailUnreadUrgent({ ...h.deps, now: at(30) });
+    expect(await emailedAt()).toEqual(at(16)());
+    expect(mailed()).toBe(after); // once only
   });
 
   it("mandatory triggers can’t be switched off; optional ones can", async () => {
