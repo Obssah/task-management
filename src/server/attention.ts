@@ -8,11 +8,11 @@
  */
 import type { Prisma } from "@prisma/client";
 import { taskWhere } from "./access";
+import { STALE_LABEL } from "@/lib/domain/activity";
+import { staleFlagsFor } from "./activity";
 import { pendingApprovals, type ApprovalView } from "./approvals";
 import { prisma } from "./db";
 import type { CurrentUser } from "./session";
-
-export const STALE_DAYS = 7;
 
 export type AttentionKind =
   "overdue" | "blocked" | "missed-follow-up" | "over-estimate" | "stale" | "reassign";
@@ -74,7 +74,12 @@ export async function listAttention(
     take: 1000,
   });
   const ids = tasks.map((t) => t.id);
-  const [logged, missed] = await Promise.all([
+  // §6.1 staleness: working days, ignoring weekends, holidays and leave. Paused work is
+  // paused on purpose, so it isn't flagged.
+  const staleCandidates = tasks.filter((t) =>
+    ["NOT_STARTED", "ACTIVE", "REVIEW"].includes(t.status.category),
+  );
+  const [logged, missed, stale] = await Promise.all([
     ids.length
       ? prisma.$queryRaw<{ task_id: string; minutes: number }[]>`
           SELECT task_id, SUM(EXTRACT(EPOCH FROM (COALESCE(ended_at, ${now}) - started_at)) / 60)::float AS minutes
@@ -84,6 +89,7 @@ export async function listAttention(
       where: { state: "MISSED", followUp: { taskId: { in: ids } } },
       include: { followUp: true },
     }),
+    staleFlagsFor(prisma, user.orgId, staleCandidates, now),
   ]);
   const loggedBy = new Map(logged.map((l) => [l.task_id, Number(l.minutes)]));
   const items: AttentionTask[] = [];
@@ -126,15 +132,13 @@ export async function listAttention(
         kind: "over-estimate",
         detail: `${Math.round((mins / t.estimateCurrentMin) * 100)}% of estimate`,
       });
-    if (
-      t.status.category === "ACTIVE" &&
-      now.getTime() - t.updatedAt.getTime() > STALE_DAYS * 86_400_000
-    )
+    const flags = stale.get(t.id);
+    if (flags)
       items.push({
         ...base,
         id: `stale-${t.id}`,
         kind: "stale",
-        detail: `No change for ${days(now.getTime() - t.updatedAt.getTime())} days`,
+        detail: flags.map((f) => STALE_LABEL[f.kind](f.days)).join(" · "),
       });
   }
   for (const r of missed) {

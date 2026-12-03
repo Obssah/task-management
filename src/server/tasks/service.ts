@@ -270,6 +270,18 @@ export async function createTask(
           assignees: { create: assignees.map((userId) => ({ orgId: project.orgId, userId })) },
         },
       });
+      if (desc.text.trim())
+        await tx.descriptionRevision.create({
+          data: {
+            orgId: project.orgId,
+            taskId: task.id,
+            authorId: user.id,
+            doc: desc.doc as unknown as Prisma.InputJsonValue,
+            text: desc.text,
+            // Marks it as the version the task was created with (never merged into).
+            createdAt: task.createdAt,
+          },
+        });
       await recordEvent(tx, {
         orgId: project.orgId,
         workspaceId: project.workspaceId,
@@ -439,6 +451,16 @@ export async function updateTask(
     }
     const version = await prisma.$transaction(async (tx) => {
       const v = await commit(tx, user, t, expectedVersion, data, "task.update", changes);
+      if ("description" in changes)
+        await saveDescriptionRevision(tx, {
+          orgId: t.orgId,
+          taskId: t.id,
+          authorId: user.id,
+          previous: { doc: t.description, text: t.descriptionText, at: t.updatedAt },
+          taskCreatedAt: t.createdAt,
+          doc: data.description === Prisma.DbNull ? null : data.description,
+          text: String(data.descriptionText ?? ""),
+        });
       await askEstimate(tx);
       if ("estimateCurrentMin" in changes)
         await recordEstimateChange(
@@ -1090,6 +1112,7 @@ export async function purgeTrash(now = new Date(), days = 30): Promise<number> {
       });
       await tx.taskRelation.deleteMany({ where: { OR: [{ taskAId: t.id }, { taskBId: t.id }] } });
       await tx.taskAssignee.deleteMany({ where: { taskId: t.id } });
+      await tx.descriptionRevision.deleteMany({ where: { taskId: t.id } });
       await tx.task.update({
         where: { id: t.id },
         data: {
@@ -1487,5 +1510,72 @@ async function recordEstimateChange(
 ) {
   await tx.estimateChange.create({
     data: { orgId: t.orgId, taskId: t.id, fromMin, toMin, actorId, approvalId },
+  });
+}
+
+// ------------------------------------------------------------------ description history (§6.3)
+
+/** Edits by the same person within this window update one version instead of adding many. */
+const REVISION_MERGE_MS = 10 * 60_000;
+
+/**
+ * Keep the description's version history. The first edit also stores the version it replaced
+ * (descriptions written before history existed). Rapid saves by one person (autosave while
+ * typing) collapse into one version.
+ */
+export async function saveDescriptionRevision(
+  tx: Prisma.TransactionClient,
+  r: {
+    orgId: string;
+    taskId: string;
+    authorId: string;
+    previous: { doc: unknown; text: string; at: Date };
+    /** The version a task was created with is kept as is, never merged into. */
+    taskCreatedAt?: Date;
+    doc: unknown;
+    text: string;
+    now?: Date;
+  },
+) {
+  const now = r.now ?? new Date();
+  const last = await tx.descriptionRevision.findFirst({
+    where: { taskId: r.taskId },
+    orderBy: { createdAt: "desc" },
+  });
+  const json = (d: unknown) =>
+    d === null || d === undefined ? Prisma.DbNull : (d as Prisma.InputJsonValue);
+  if (!last && r.previous.text.trim()) {
+    await tx.descriptionRevision.create({
+      data: {
+        orgId: r.orgId,
+        taskId: r.taskId,
+        authorId: null,
+        doc: json(r.previous.doc),
+        text: r.previous.text,
+        createdAt: r.previous.at,
+      },
+    });
+  }
+  if (
+    last &&
+    last.authorId === r.authorId &&
+    last.createdAt.getTime() !== r.taskCreatedAt?.getTime() &&
+    now.getTime() - last.createdAt.getTime() < REVISION_MERGE_MS
+  ) {
+    await tx.descriptionRevision.update({
+      where: { id: last.id },
+      data: { doc: json(r.doc), text: r.text, createdAt: now },
+    });
+    return;
+  }
+  await tx.descriptionRevision.create({
+    data: {
+      orgId: r.orgId,
+      taskId: r.taskId,
+      authorId: r.authorId,
+      doc: json(r.doc),
+      text: r.text,
+      createdAt: now,
+    },
   });
 }

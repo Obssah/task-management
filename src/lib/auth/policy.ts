@@ -51,7 +51,8 @@ export type Action =
   | "task.viewPrivateManagerComments"
   | "task.manageFollowUps"
   | "task.trackTime"
-  | "task.correctTime";
+  | "task.correctTime"
+  | "task.viewActivity";
 
 const ADMINS: readonly OrgRole[] = ["SUPER_ADMIN", "ADMIN"];
 
@@ -108,6 +109,9 @@ export function can(actor: Actor, action: Action, resource: Resource): boolean {
     case "task.writeManagerComment":
     case "task.manageFollowUps":
     case "task.correctTime":
+    // §6.1: activity signals go to Admins, the workspace's managers and the assignees'
+    // reporting managers, always within what they can see.
+    case "task.viewActivity":
       // §1.2 / §7.2 / §7.3: Workspace Managers, Admins with access, and the reporting manager
       // of an assignee, who still needs to see the task (a reporting line grants no content).
       return isManager || adminApplies || (canSee && reportsToActor(actor, resource));

@@ -5,6 +5,7 @@ import { Redis } from "ioredis";
 import { Server } from "socket.io";
 import { canSeeTask, canSeeWorkspace, isUuid } from "./access";
 import { EVENTS_CHANNEL, type RealtimePayload } from "./outbox-relay";
+import { markActive } from "./activity";
 import { setTabFocus } from "./notifications/focus";
 import { verifyRealtimeToken } from "./realtime-token";
 
@@ -98,6 +99,8 @@ export async function createRealtimeServer(
     // worker knows whether to push. The entry expires if the tab vanishes.
     socket.on("focus", (focused: unknown) => {
       void setTabFocus(pub, userId, socket.id, focused === true).catch(() => {});
+      // §6.1 last active: a focused tab is activity; the worker flushes it to the database.
+      if (focused === true) void markActive(pub, userId).catch(() => {});
     });
     socket.on("disconnect", () => {
       void setTabFocus(pub, userId, socket.id, false).catch(() => {});

@@ -1,4 +1,5 @@
 import type { AuditSource, Prisma } from "@prisma/client";
+import { countsAsUpdate, touchTaskActivity } from "./activity-write";
 
 export interface AuditEvent {
   orgId: string;
@@ -41,6 +42,21 @@ export async function recordEvent(tx: Prisma.TransactionClient, e: AuditEvent) {
       userAgent: e.userAgent ?? null,
     },
   });
+  // §6.1 "last update" on the task, kept with the audit entry so the two never disagree.
+  if (countsAsUpdate(e.action)) {
+    const c = e.changes as { taskId?: unknown } | undefined;
+    const taskId =
+      e.entityType === "task" ? e.entityId : typeof c?.taskId === "string" ? c.taskId : null;
+    if (taskId)
+      await touchTaskActivity(tx, {
+        orgId: e.orgId,
+        taskId,
+        actorId: e.actorId ?? null,
+        action: e.action,
+        changes: e.changes ?? null,
+        at: audit.createdAt,
+      });
+  }
   // Events nobody needs to hear about in realtime (logins, settings) are audited only.
   if (!e.notify || e.notify.length === 0) return audit;
   await tx.outbox.create({

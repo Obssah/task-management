@@ -14,6 +14,7 @@ import { can } from "@/lib/auth/policy";
 import { docFromText, sanitizeDoc } from "@/lib/domain/rich-text";
 import { isUuid, projectWhere, taskWhere } from "../access";
 import { recordEvent } from "../audit";
+import { recordTaskView } from "../activity";
 import { prisma } from "../db";
 import type { CurrentUser } from "../session";
 import { createTask } from "./service";
@@ -565,9 +566,13 @@ export async function toggleFavorite(
 }
 
 export async function recordVisit(user: CurrentUser, taskId: string) {
-  await prisma.recentTask.upsert({
-    where: { userId_taskId: { userId: user.id, taskId } },
-    create: { orgId: user.orgId, userId: user.id, taskId },
-    update: { visitedAt: new Date() },
-  });
+  await Promise.all([
+    prisma.recentTask.upsert({
+      where: { userId_taskId: { userId: user.id, taskId } },
+      create: { orgId: user.orgId, userId: user.id, taskId },
+      update: { visitedAt: new Date() },
+    }),
+    // §6.1 last opened / seen by (throttled, and off when view tracking is off).
+    recordTaskView(prisma, user.orgId, user.id, taskId),
+  ]);
 }

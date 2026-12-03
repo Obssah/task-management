@@ -11,7 +11,7 @@ export function AuthCard({
   children: ReactNode;
 }) {
   return (
-    <main className="bg-bg-subtle flex min-h-dvh items-center justify-center p-4">
+    <main className="bg-bg-subtle relative flex min-h-dvh items-center justify-center p-4">
       <div className="border-border bg-bg-elevated w-full max-w-sm rounded-md border p-6">
         <span className="bg-accent text-accent-fg mb-4 flex size-8 items-center justify-center rounded-md">
           <ListChecks className="size-5" aria-hidden />
@@ -20,6 +20,12 @@ export function AuthCard({
         {subtitle && <p className="text-fg-muted mt-1 text-sm">{subtitle}</p>}
         <div className="mt-5">{children}</div>
       </div>
+      <a
+        href="/privacy"
+        className="text-fg-subtle hover:text-fg absolute bottom-4 text-xs underline"
+      >
+        Privacy
+      </a>
     </main>
   );
 }

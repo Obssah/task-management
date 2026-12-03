@@ -14,6 +14,7 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { twoFactor } from "better-auth/plugins/two-factor";
+import { recordLogin } from "./activity";
 import { recordEvent } from "./audit";
 import { prisma } from "./db";
 import { mailer } from "./mailer";
@@ -199,8 +200,9 @@ export const auth = betterAuth({
           select: { orgId: true },
         });
         if (u) {
-          await prisma.$transaction((tx) =>
-            recordEvent(tx, {
+          await prisma.$transaction(async (tx) => {
+            await recordLogin(tx, u.orgId, newSession.user.id);
+            await recordEvent(tx, {
               orgId: u.orgId,
               actorId: newSession.user.id,
               action: "auth.login",
@@ -210,8 +212,8 @@ export const auth = betterAuth({
               source: "WEB",
               ip,
               userAgent,
-            }),
-          );
+            });
+          });
         }
       }
       if (

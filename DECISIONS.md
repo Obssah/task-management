@@ -309,3 +309,87 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
 
 - Payroll-style rounding and overtime rules are not in the spec and are not built.
 - Timer notifications by device push need the VAPID keys (still open, D33).
+
+## D43. Activity signals are telemetry, kept apart from the audit log
+
+- §6.1 signals live in their own tables: `task_views` (last opened, one view per person and task
+  per 5 minutes, enforced in a single SQL statement), `user_activity` (last sign-in, written
+  with the login audit entry; last active, a Redis heartbeat from focused tabs that the worker
+  flushes every minute) and `task_activity` (last update: who, what, when, written by the audit
+  writer in the same transaction, so it can't disagree with the log). Timer events don't count
+  as an update; comments do.
+- Each category has its own switch (view tracking, read receipts, login activity). Off means
+  nothing new is recorded and the category is hidden everywhere; older rows age out through
+  retention rather than being deleted at once, so switching off and on again by mistake loses
+  nothing. Alternatives: delete on switch-off (irreversible for a misclick).
+- Who sees signals is a policy action, `task.viewActivity`: Admins, the workspace's managers
+  and the assignees' reporting managers, always within what they can see. Person-level signals
+  (last sign-in, last active) follow the same idea: Admins, managers of a workspace the person
+  belongs to, and anyone above them in the reporting line.
+- "Seen by" for comments is derived from task views (a view after the comment counts), not
+  stored per comment.
+
+## D44. Staleness counts working days by the assignee's calendar
+
+- Not opened, no update and no time logged each have a threshold in working days (default 5,
+  7 and 5; empty switches a flag off). Days are counted in the accountable assignee's time zone
+  and working days, skipping organisation holidays and approved leave. A signal that never
+  happened counts from the task's creation. Paused work isn't flagged; "no time logged" applies
+  only where tracking is on. Flags replace the old fixed 7-day rule in Needs attention.
+- Approved leave is a new `leave` table that Admins manage (Admin → Activity and privacy).
+  The older "away until" date in notification settings stays as a personal do-not-disturb.
+
+## D45. History is read from the audit log
+
+- The task History tab is a view over audit entries for the task and its comments, time
+  entries, approvals and follow-ups, filtered by type (changes, status, comments, time,
+  approvals). Comment entries follow the comment's visibility, so a private manager note's
+  history is as invisible as the note. IP address and device are shown to Admins only.
+- It opens on request ("Show history") inside the task, rather than as a separate tab bar, to
+  keep the task panel under its JS budget; the filter chips inside it act as the tabs.
+
+## D46. Description versions
+
+- Every saved description is a version (`description_revisions`). Saves by the same person
+  within 10 minutes update one version, so autosave while typing doesn't create dozens. The
+  version a task was created with is kept as is. Restoring writes the old text as a new
+  version; nothing is lost. The first edit of a description written before history existed
+  stores the replaced text first.
+
+## D47. Org audit log, retention and the purge
+
+- Admin → Audit log: search (person, task key, action), filters (person, action group,
+  source, date range) in the URL, keyset paging, and CSV export of the same filtered view
+  (audited as `audit.export`). Scope as before: Admins see everything except restricted
+  workspaces they aren't members of; the Super Admin sees all.
+- Retention is an organisation setting (audit log 365–3,650 days, default 3,650; activity
+  signals 30–1,825 days, default 365) instead of the `AUDIT_RETENTION_DAYS` environment
+  variable, which is retired. The nightly job deletes in batches of 5,000 inside transactions
+  that switch on `app.audit_purge`, the only way past the append-only trigger, and writes one
+  `audit.purge` entry per organisation with the count and cutoff.
+
+## D48. Erasure replaces identity, keeps the record
+
+- The Super Admin can erase a deactivated person: name becomes "Former user XXXX", email an
+  unusable placeholder, and their sign-in methods, sessions, devices, leave and activity
+  signals are deleted. Tasks, comments, time and audit rows stay and now show the pseudonym.
+  IP addresses already in audit rows stay with the rows (the log is append-only); they age out
+  with retention.
+
+## D49. Transparency
+
+- One component describes exactly what is recorded, driven by the live switches, and is used
+  by both the public `/privacy` page and each person's My data page (Settings → My data, also
+  in the command palette). My data shows the person's profile, activity signals, counts, recent
+  task views and audit entries, and "Download my data" exports everything as JSON (audited
+  as `me.export`).
+- The onboarding notice is a small, non-blocking panel at the bottom of every page until the
+  person presses "Got it". It is a server component with a plain form, so it adds no
+  JavaScript to any page.
+
+## D50. Deferred from phase 6
+
+- Release 1 tasks (security review, accessibility check, load test at seed scale, backup
+  restore, v1.0.0 through the pipeline) need the hosting choice and the GitHub repository.
+- The project page with a task open is at 199.6 KB of 200 KB; the next feature on that page
+  must first make room (candidates: the description editor toolbar, the status menu).

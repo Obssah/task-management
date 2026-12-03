@@ -37,13 +37,22 @@ const signedIn = () => {
     "/admin?section=users",
     "/admin?section=workspaces",
     "/admin?section=tracking",
+    "/admin?section=activity",
+    "/admin?section=audit",
+    "/settings/my-data",
     "/settings/security",
     "/settings/notifications",
     `/tasks/${fx.tasks["WEB-101"]}`,
     "/gallery",
   ];
 };
-const SIGNED_OUT = ["/sign-in", "/forgot-password", "/reset-password", "/invite/not-a-real-token"];
+const SIGNED_OUT = [
+  "/privacy",
+  "/sign-in",
+  "/forgot-password",
+  "/reset-password",
+  "/invite/not-a-real-token",
+];
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`axe ${scheme}`, () => {

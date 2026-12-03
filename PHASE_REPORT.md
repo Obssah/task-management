@@ -1,5 +1,57 @@
 # Phase report
 
+## Phase 6: activity and audit (complete; Release 1 checks pending)
+
+### Built
+
+- **Activity signals (§6.1)**: when each person last opened a task (at most one view per 5
+  minutes), last sign-in and last active, last update on each task (who, what, when), last
+  time logged, and "seen by" on tasks and their latest comment. Each category has its own
+  switch in Admin → Activity and privacy. Signals appear in a task's History panel for Admins,
+  the workspace's managers and reporting managers, and as "Last active" in Admin → Users.
+- **Staleness (§6.1)**: not opened, no update and no time logged, each with a threshold in
+  working days. Weekends, holidays and approved leave don't count. Stale tasks appear in Needs
+  attention with the reasons. Admins record approved leave.
+- **Task History (§6.3)**: a timeline of every audited change, comment, timer, time entry,
+  approval and follow-up, filtered by type, with private notes kept private and IP and device
+  for Admins only. Description version history with view and restore.
+- **Org audit log (§6.3)**: Admin → Audit log with search, filters in the URL, paging and CSV
+  export, subject to restricted-workspace rules.
+- **Retention (§6.3)**: retention periods set in Admin; the nightly job is the only path that
+  deletes audit entries and logs each purge.
+- **Transparency (§6.2)**: a public privacy page that matches the live switches, an onboarding
+  notice shown until acknowledged, and a My data page with a full JSON download.
+- **Erasure (§6.3)**: the Super Admin can replace a deactivated person's identity with a
+  pseudonym; their records stay.
+- The seed adds sign-in activity, task views, last updates, one stale task (MOB-22) and a week
+  of approved leave.
+
+### Exit criteria status
+
+| Criterion                                                                  | Status                                                                                                                                                                                 |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Signals, staleness, History tab, audit log, retention, My data and privacy | Built and tested: integration `tests/integration/activity.test.ts` (13), unit `tests/unit/activity.test.ts` (11), end to end `tests/e2e/activity.spec.ts` (7) and axe on the new pages |
+| Every time calculation and permission rule has a test                      | Working-day staleness (time zones, weekends, holidays, leave), view throttling, who sees signals, restricted History and audit scope, append-only and purge, erasure                   |
+
+### Checks
+
+Unit 181, integration 188 (+5 todo), end-to-end 59 (desktop + phone, axe light/dark on the
+new pages including the signed-out privacy page). JS budget: highest route 199.6 KB gzip of
+200 KB (a project with a task open). The first build measured 200.1 KB because the privacy
+notice was a client component in the app shell; it is now a server component with a form and
+costs nothing (D49). History, activity and description versions load only when opened.
+Lighthouse passes signed in (12 pages, 5 runs each) and signed out; two runs gave
+total-blocking-time warnings (201.5 ms and 216 ms against a 200 ms warning line), as in
+phase 5. `pnpm audit --prod --audit-level high`: no known vulnerabilities. Migrations: no
+drift; the new migration only adds columns and tables.
+
+### Release 1 (after phase 6) still to do
+
+The spec closes Release 1 with a security review, an accessibility check, a load test at seed
+scale, a backup restore and a production deploy of tag v1.0.0 through the pipeline. The
+reviews can be done here; the restore and the deploy need the hosting choice and the GitHub
+repository.
+
 ## Phase 5: time tracking (complete)
 
 ### Built

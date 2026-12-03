@@ -32,7 +32,7 @@ describe("every entry point has a policy (§1.3: deny by default)", () => {
     expect(Object.keys(ENTRY_POINTS).filter((k) => !files.includes(k))).toEqual([]);
   });
 
-  it("only health, sign-in, account recovery and the auth endpoints are public", () => {
+  it("only health, sign-in, account recovery, the privacy page and auth endpoints are public", () => {
     const pub = Object.entries(ENTRY_POINTS)
       .filter(([, g]) => g === "public")
       .map(([k]) => k)
@@ -42,6 +42,8 @@ describe("every entry point has a policy (§1.3: deny by default)", () => {
       "src/app/api/health/route.ts",
       "src/app/forgot-password/page.tsx",
       "src/app/page.tsx",
+      // §6.2: readable before accepting an invitation; reads only org-level switches.
+      "src/app/privacy/page.tsx",
       "src/app/reset-password/page.tsx",
       "src/app/sign-in/page.tsx",
     ]);

@@ -8,6 +8,7 @@ import { NextResponse, type NextRequest } from "next/server";
 const PUBLIC = [
   "/sign-in",
   "/forgot-password",
+  "/privacy",
   "/reset-password",
   "/invite",
   "/api/auth",

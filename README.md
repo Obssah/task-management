@@ -87,7 +87,6 @@ docker compose --profile app up --build
 | `REALTIME_PORT`                                                         | realtime      | Default 3001                                       |
 | `NEXT_PUBLIC_REALTIME_URL`                                              | web (browser) | Where browsers connect for realtime                |
 | `WORKER_HEALTH_PORT`                                                    | worker        | Default 3002                                       |
-| `AUDIT_RETENTION_DAYS`                                                  | worker        | Default 3650                                       |
 
 Secrets come from the environment only. Never commit `.env`.
 

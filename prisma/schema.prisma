@@ -101,27 +101,38 @@ enum OutboxStatus {
 }
 
 model Organization {
-  id                   String       @id @default(uuid()) @db.Uuid
-  name                 String
-  timezone             String       @default("UTC")
+  id                    String       @id @default(uuid()) @db.Uuid
+  name                  String
+  timezone              String       @default("UTC")
   /// §1.4: optional email-domain allow-list for invitations and SSO. Empty = any domain.
-  allowedEmailDomains  String[]     @default([]) @map("allowed_email_domains")
+  allowedEmailDomains   String[]     @default([]) @map("allowed_email_domains")
   /// §1.4: roles that must use 2FA.
-  require2faRoles      OrgRole[]    @default([]) @map("require_2fa_roles")
+  require2faRoles       OrgRole[]    @default([]) @map("require_2fa_roles")
   /// §1.4: members of restricted workspaces must use 2FA.
-  require2faRestricted Boolean      @default(true) @map("require_2fa_restricted")
+  require2faRestricted  Boolean      @default(true) @map("require_2fa_restricted")
   /// §7.4: pending approvals remind after this many days and escalate after twice as many.
-  approvalReminderDays Int          @default(2) @map("approval_reminder_days")
+  approvalReminderDays  Int          @default(2) @map("approval_reminder_days")
   /// §5.1 global default (a default, not a kill switch).
-  trackingDefault      TrackingMode @default(ON) @map("tracking_default")
+  trackingDefault       TrackingMode @default(ON) @map("tracking_default")
   /// §5.4 forgotten timers: idle after N minutes without a heartbeat; "still working?" after
   /// M minutes of continuous running; hard cap per continuous run.
-  idleMinutes          Int          @default(15) @map("idle_minutes")
-  longRunMinutes       Int          @default(120) @map("long_run_minutes")
-  maxRunMinutes        Int          @default(600) @map("max_run_minutes")
+  idleMinutes           Int          @default(15) @map("idle_minutes")
+  longRunMinutes        Int          @default(120) @map("long_run_minutes")
+  maxRunMinutes         Int          @default(600) @map("max_run_minutes")
   /// §5.6 optional weekly timesheet submit and approve flow.
-  timesheetApproval    Boolean      @default(false) @map("timesheet_approval")
-  createdAt            DateTime     @default(now()) @map("created_at")
+  timesheetApproval     Boolean      @default(false) @map("timesheet_approval")
+  /// §6.1 tracking-category switches.
+  viewTracking          Boolean      @default(true) @map("view_tracking")
+  readReceipts          Boolean      @default(true) @map("read_receipts")
+  loginActivity         Boolean      @default(true) @map("login_activity")
+  /// §6.1 staleness thresholds in working days; null = that flag is off.
+  staleNotOpenedDays    Int?         @default(5) @map("stale_not_opened_days")
+  staleNoUpdateDays     Int?         @default(7) @map("stale_no_update_days")
+  staleNoTimeDays       Int?         @default(5) @map("stale_no_time_days")
+  /// §6.3 retention, in days.
+  auditRetentionDays    Int          @default(3650) @map("audit_retention_days")
+  activityRetentionDays Int          @default(365) @map("activity_retention_days")
+  createdAt             DateTime     @default(now()) @map("created_at")
 
   users       User[]
   workspaces  Workspace[]
@@ -146,6 +157,10 @@ model User {
   locale             String        @default("en")
   weekStart          Int           @default(1) @map("week_start")
   deactivatedAt      DateTime?     @map("deactivated_at")
+  /// §6.2: when the person acknowledged the onboarding privacy notice.
+  privacyNoticeAt    DateTime?     @map("privacy_notice_at")
+  /// §6.3: erasure replaced the person's identity with a pseudonym.
+  erasedAt           DateTime?     @map("erased_at")
   createdAt          DateTime      @default(now()) @map("created_at")
   updatedAt          DateTime      @default(now()) @updatedAt @map("updated_at")
 
@@ -1139,4 +1154,76 @@ model Holiday {
 
   @@unique([orgId, date])
   @@map("holidays")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 6: activity and audit (SPEC.md §6). Telemetry lives here, apart from the audit log.
+
+/// §6.1 last opened, per task and person. At most one recorded view per 5 minutes.
+model TaskView {
+  orgId   String   @map("org_id") @db.Uuid
+  taskId  String   @map("task_id") @db.Uuid
+  userId  String   @map("user_id") @db.Uuid
+  firstAt DateTime @default(now()) @map("first_at")
+  lastAt  DateTime @default(now()) @map("last_at")
+  views   Int      @default(1)
+
+  @@id([taskId, userId])
+  @@index([userId, lastAt])
+  @@index([orgId, lastAt])
+  @@map("task_views")
+}
+
+/// §6.1 last login and last active, per person. Last active is flushed from Redis.
+model UserActivity {
+  userId       String    @id @map("user_id") @db.Uuid
+  orgId        String    @map("org_id") @db.Uuid
+  lastLoginAt  DateTime? @map("last_login_at")
+  lastActiveAt DateTime? @map("last_active_at")
+
+  @@index([orgId])
+  @@map("user_activity")
+}
+
+/// §6.1 last update per task (who, what, when).
+model TaskActivity {
+  taskId       String   @id @map("task_id") @db.Uuid
+  orgId        String   @map("org_id") @db.Uuid
+  lastUpdateAt DateTime @map("last_update_at")
+  lastUpdateBy String?  @map("last_update_by") @db.Uuid
+  lastUpdate   String   @map("last_update")
+
+  @@index([orgId, lastUpdateAt])
+  @@map("task_activity")
+}
+
+/// §6.3 description version history. Each row is a saved version; restoring adds a new one.
+model DescriptionRevision {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  taskId    String   @map("task_id") @db.Uuid
+  authorId  String?  @map("author_id") @db.Uuid
+  doc       Json?
+  text      String   @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([taskId, createdAt])
+  @@map("description_revisions")
+}
+
+/// Approved leave (§6.1 staleness, §11 "holidays and leave"). Inclusive local dates.
+model Leave {
+  id          String   @id @default(uuid()) @db.Uuid
+  orgId       String   @map("org_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  /// YYYY-MM-DD
+  startDate   String   @map("start_date")
+  /// YYYY-MM-DD, inclusive
+  endDate     String   @map("end_date")
+  note        String?
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([orgId, userId])
+  @@map("leave")
 }

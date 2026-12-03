@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Clock, Layers, Shield, Users } from "lucide-react";
+import { Activity, Clock, Layers, ScrollText, Shield, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/misc";
@@ -9,29 +9,37 @@ import { workspaceWhere } from "@/server/access";
 import { prisma } from "@/server/db";
 import { requireUser } from "@/server/session";
 import { trackingSettings, whoIsTracked } from "@/server/time/tracking";
+import { activitySettings } from "@/server/activity";
+import { listAuditLog } from "@/server/audit-log";
+import { listLeave } from "@/server/privacy";
+import { ActivitySection } from "./activity-section";
 import { TrackingSection } from "./admin";
+import { AuditSection, type AuditFilterView } from "./audit-section";
 import { SecuritySection } from "./security-section";
 import { UsersSection, type AdminUserRow } from "./users-section";
 import { WorkspacesSection, type AdminWorkspace } from "./workspaces-section";
 
 export const metadata: Metadata = { title: "Admin settings" };
 
-type Section = "users" | "workspaces" | "security" | "tracking";
+type Section = "users" | "workspaces" | "security" | "tracking" | "activity" | "audit";
 
 export default async function AdminPage({
   searchParams,
 }: {
-  searchParams: Promise<{ section?: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const user = await requireUser();
   const isSuper = user.orgRole === "SUPER_ADMIN";
   if (user.orgRole !== "ADMIN" && !isSuper) notFound();
-  const requested = (await searchParams).section as Section | undefined;
+  const params = await searchParams;
+  const requested = params.section as Section | undefined;
   const sections: { id: Section; label: string; icon: typeof Users }[] = [
     { id: "users", label: "Users", icon: Users },
     { id: "workspaces", label: "Workspaces", icon: Layers },
     ...(isSuper ? [{ id: "security" as const, label: "Security", icon: Shield }] : []),
     { id: "tracking", label: "Time tracking", icon: Clock },
+    { id: "activity", label: "Activity and privacy", icon: Activity },
+    { id: "audit", label: "Audit log", icon: ScrollText },
   ];
   const section: Section = sections.some((s) => s.id === requested) ? requested! : "users";
 
@@ -69,6 +77,8 @@ export default async function AdminPage({
           )}
           {section === "security" && isSuper && <SecurityData orgId={user.orgId} />}
           {section === "tracking" && <TrackingData />}
+          {section === "activity" && <ActivityData orgId={user.orgId} />}
+          {section === "audit" && <AuditData params={params} />}
         </div>
       </div>
     </div>
@@ -84,19 +94,27 @@ async function UsersData({
   orgId: string;
   meId: string;
 }) {
-  const [users, invitations] = await Promise.all([
+  const [users, invitations, activity, org] = await Promise.all([
     prisma.user.findMany({
       where: { orgId },
       orderBy: [{ deactivatedAt: { sort: "asc", nulls: "first" } }, { name: "asc" }],
-      include: {
-        sessions: { select: { updatedAt: true }, orderBy: { updatedAt: "desc" }, take: 1 },
-      },
     }),
     prisma.invitation.findMany({
       where: { orgId, status: "PENDING", expiresAt: { gt: new Date() } },
       orderBy: { createdAt: "desc" },
     }),
+    // §6.1 last active (login activity), when that category is switched on.
+    prisma.userActivity.findMany({ where: { orgId } }),
+    prisma.organization.findUniqueOrThrow({
+      where: { id: orgId },
+      select: { loginActivity: true },
+    }),
   ]);
+  const lastActive = new Map(
+    org.loginActivity
+      ? activity.map((a) => [a.userId, (a.lastActiveAt ?? a.lastLoginAt)?.toISOString() ?? null])
+      : [],
+  );
   const rows: AdminUserRow[] = users.map((u) => ({
     id: u.id,
     name: u.name,
@@ -106,7 +124,8 @@ async function UsersData({
     managerId: u.reportingManagerId,
     active: !u.deactivatedAt,
     twoFactor: u.twoFactorEnabled,
-    lastActive: u.sessions[0]?.updatedAt.toISOString() ?? null,
+    lastActive: lastActive.get(u.id) ?? null,
+    erased: !!u.erasedAt,
   }));
   return (
     <UsersSection
@@ -190,4 +209,55 @@ async function TrackingData() {
   const first = settings.workspaces[0]?.id;
   const who = first ? ((await whoIsTracked(user, first)) ?? []) : [];
   return <TrackingSection settings={settings} initialWho={who} />;
+}
+
+async function ActivityData({ orgId }: { orgId: string }) {
+  const user = await requireUser();
+  const [settings, leave, people] = await Promise.all([
+    activitySettings(prisma, orgId),
+    listLeave(user),
+    prisma.user.findMany({
+      where: { orgId, deactivatedAt: null, orgRole: { not: "GUEST" } },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+    }),
+  ]);
+  return <ActivitySection settings={settings} leave={leave} people={people} />;
+}
+
+const AUDIT_PAGE = 100;
+
+async function AuditData({ params }: { params: Record<string, string | undefined> }) {
+  const user = await requireUser();
+  const pick = (k: string) => {
+    const v = params[k];
+    return typeof v === "string" && v.trim() ? v.trim().slice(0, 100) : undefined;
+  };
+  const filter: AuditFilterView = {
+    q: pick("q"),
+    actor: pick("actor"),
+    action: pick("action"),
+    type: pick("type"),
+    source: pick("source"),
+    from: pick("from"),
+    to: pick("to"),
+  };
+  const [rows, people] = await Promise.all([
+    listAuditLog(user, {
+      q: filter.q,
+      actorId: filter.actor,
+      action: filter.action,
+      entityType: filter.type,
+      source: filter.source,
+      from: filter.from,
+      to: filter.to,
+      limit: AUDIT_PAGE,
+    }),
+    prisma.user.findMany({
+      where: { orgId: user.orgId },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+    }),
+  ]);
+  return <AuditSection initial={rows} filter={filter} people={people} pageSize={AUDIT_PAGE} />;
 }

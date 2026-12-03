@@ -43,6 +43,42 @@ export async function trackingForTask(db: Db, taskId: string): Promise<boolean> 
   );
 }
 
+/** trackingForTask for many tasks in two queries (staleness, attention). */
+export async function trackingForTasks(db: Db, taskIds: readonly string[]): Promise<Set<string>> {
+  const tasks = await db.task.findMany({
+    where: { id: { in: [...taskIds] } },
+    select: {
+      id: true,
+      orgId: true,
+      tracking: true,
+      project: { select: { workspace: { select: { tracking: true } } } },
+      assignees: { select: { user: { select: { tracking: true } } } },
+    },
+  });
+  const orgs = new Map(
+    (
+      await db.organization.findMany({
+        where: { id: { in: [...new Set(tasks.map((t) => t.orgId))] } },
+        select: { id: true, trackingDefault: true },
+      })
+    ).map((o) => [o.id, o.trackingDefault]),
+  );
+  const on = new Set<string>();
+  for (const t of tasks)
+    if (
+      trackingAppliesToTask(
+        {
+          global: orgs.get(t.orgId) ?? "ON",
+          workspace: oii(t.project.workspace.tracking),
+          task: t.tracking ?? "INHERIT",
+        },
+        t.assignees.map((a) => oii(a.user.tracking)),
+      )
+    )
+      on.add(t.id);
+  return on;
+}
+
 export interface WhoIsTrackedRow {
   id: string;
   name: string;

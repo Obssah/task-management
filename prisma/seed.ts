@@ -234,6 +234,12 @@ async function reset() {
   const org = DEMO_ORG_ID;
   // Children first. The audit log is append-only and the demo org writes none during seeding.
   await prisma.timeEntry.deleteMany({ where: { orgId: org } });
+  // Phase 6 telemetry.
+  await prisma.taskView.deleteMany({ where: { orgId: org } });
+  await prisma.userActivity.deleteMany({ where: { orgId: org } });
+  await prisma.taskActivity.deleteMany({ where: { orgId: org } });
+  await prisma.descriptionRevision.deleteMany({ where: { orgId: org } });
+  await prisma.leave.deleteMany({ where: { orgId: org } });
   // Time tracking (phase 5).
   await prisma.timer.deleteMany({ where: { orgId: org } });
   await prisma.estimateChange.deleteMany({ where: { orgId: org } });
@@ -417,6 +423,7 @@ async function main() {
           { orgId: DEMO_ORG_ID, date: "2027-01-19", name: "Timket" },
         ],
       });
+      await seedActivity(tx, ids, taskIds);
       for (const [key, p] of Object.entries(projectIds)) {
         const max = Math.max(0, ...TASKS.filter((t) => t.project === key).map((t) => t.number));
         await tx.project.update({ where: { id: p.id }, data: { nextNumber: max + 1 } });
@@ -425,6 +432,72 @@ async function main() {
     { timeout: 30_000 },
   );
   console.log(`Seed applied. Demo users sign in with password "${DEMO_PASSWORD}".`);
+}
+
+/**
+ * Phase 6 activity (§6.1): everyone has seen the privacy notice and signed in recently;
+ * assignees opened their tasks this morning, except MOB-22, which nobody has touched for three
+ * weeks and shows as stale in Needs attention; and one person has approved leave.
+ */
+async function seedActivity(
+  tx: Prisma.TransactionClient,
+  ids: Record<UserKey, string>,
+  taskIds: Record<string, string>,
+) {
+  const now = Date.now();
+  const ago = (h: number) => new Date(now - h * 3_600_000);
+  await tx.user.updateMany({
+    where: { orgId: DEMO_ORG_ID },
+    data: { privacyNoticeAt: ago(24 * 7) },
+  });
+  await tx.userActivity.createMany({
+    data: Object.values(ids).map((id, i) => ({
+      userId: id,
+      orgId: DEMO_ORG_ID,
+      lastLoginAt: ago(2 + i),
+      lastActiveAt: ago(0.5 + i / 4),
+    })),
+  });
+  const stale = taskIds["MOB-22"];
+  const tasks = await tx.task.findMany({
+    where: { orgId: DEMO_ORG_ID },
+    select: { id: true, reporterId: true, assignees: { select: { userId: true } } },
+  });
+  for (const t of tasks) {
+    const old = t.id === stale;
+    if (old) await tx.task.update({ where: { id: t.id }, data: { createdAt: ago(24 * 21) } });
+    await tx.taskActivity.create({
+      data: {
+        taskId: t.id,
+        orgId: DEMO_ORG_ID,
+        lastUpdateAt: old ? ago(24 * 21) : ago(3),
+        lastUpdateBy: t.reporterId,
+        lastUpdate: "Created the task",
+      },
+    });
+    if (old) continue;
+    await tx.taskView.createMany({
+      data: t.assignees.map((a, i) => ({
+        orgId: DEMO_ORG_ID,
+        taskId: t.id,
+        userId: a.userId,
+        firstAt: ago(30),
+        lastAt: ago(1 + i),
+        views: 3,
+      })),
+    });
+  }
+  // Leave next month (inclusive dates), recorded by the Super Admin.
+  await tx.leave.create({
+    data: {
+      orgId: DEMO_ORG_ID,
+      userId: ids.yonas,
+      startDate: "2027-01-11",
+      endDate: "2027-01-15",
+      note: "Annual leave",
+      createdById: ids.hanna,
+    },
+  });
 }
 
 /**

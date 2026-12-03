@@ -83,6 +83,10 @@ const TimePanel = dynamic(() => import("./time-panel").then((m) => m.TimePanel),
   ssr: false,
   loading: () => <div className="min-h-16" aria-busy="true" />,
 });
+const TaskHistory = dynamic(() => import("./history").then((m) => m.TaskHistory), {
+  ssr: false,
+  loading: () => <div className="min-h-16" aria-busy="true" />,
+});
 const EntryDialog = dynamic(() => import("./time-dialogs").then((m) => m.EntryDialog), {
   ssr: false,
 });
@@ -129,6 +133,7 @@ export function TaskDetail({
     !ro && task.canTrack && ["NOT_STARTED", "ACTIVE", "REVIEW"].includes(task.statusCategory);
   const [logOpen, setLogOpen] = useState(false);
   const [showEntries, setShowEntries] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const over = task.estimateMin !== null && task.loggedMin > task.estimateMin;
 
   return (
@@ -552,6 +557,22 @@ export function TaskDetail({
               )}
               <Comments taskId={task.id} headingId={`act-h-${task.id}`} />
             </WhenVisible>
+            <section className="border-border border-t py-4" aria-labelledby={`hist-h-${task.id}`}>
+              <div className="mb-2 flex items-center justify-between">
+                <h3 id={`hist-h-${task.id}`} className="text-sm font-medium">
+                  History
+                </h3>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-expanded={showHistory}
+                  onClick={() => setShowHistory((v) => !v)}
+                >
+                  {showHistory ? "Hide history" : "Show history"}
+                </Button>
+              </div>
+              {showHistory && <TaskHistory taskId={task.id} version={task.version} canEdit={!ro} />}
+            </section>
             <button type="button" className="sr-only" onClick={() => router.refresh()}>
               Refresh task
             </button>

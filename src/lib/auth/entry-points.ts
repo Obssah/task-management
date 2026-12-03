@@ -46,6 +46,23 @@ export const ENTRY_POINTS: Record<string, Guard> = {
       "service: taskWhere(actor) + can(task.trackTime|task.correctTime|task.setTrackingOverride); timers and entries own-only unless correcting; timesheets: self, reporting manager or Admin, restricted tasks merged",
   },
   "src/app/api/timers/route.ts": "session",
+  "src/app/api/tasks/[taskId]/history/route.ts": {
+    policy:
+      "taskWhere(actor) → 404; comment rows filtered by commentWhere(actor); IP/device Admins only",
+  },
+  "src/app/api/tasks/[taskId]/activity/route.ts": {
+    policy: "taskWhere(actor) + can(task.viewActivity) → 404; org category switches",
+  },
+  "src/app/api/tasks/[taskId]/description-history/route.ts": { policy: "taskWhere(actor) → 404" },
+  "src/app/api/admin/audit/export/route.ts": {
+    policy: "auditScope(user): Admins, minus restricted workspaces they are not in → 404",
+  },
+  "src/app/api/me/export/route.ts": "session",
+  "src/app/actions/activity.ts": {
+    policy: "restore: updateTask (taskWhere + can(task.edit)); privacy notice: session (self)",
+  },
+  "src/app/(app)/settings/my-data/page.tsx": "session",
+  "src/app/privacy/page.tsx": "public",
   "src/app/api/tasks/[taskId]/time/route.ts": { policy: "taskWhere(actor) → 404" },
   "src/app/api/timesheet/export/route.ts": {
     policy: "getWeek: self, reporting manager or Admin; restricted tasks merged (§2.3)",
@@ -67,7 +84,7 @@ export const ENTRY_POINTS: Record<string, Guard> = {
   },
   "src/app/(app)/admin/actions.ts": {
     policy:
-      "admin-policy (canInvite/canChangeRole/canDeactivate/canSetManager) + can(workspace.manageMembers)",
+      "admin-policy (canInvite/canChangeRole/canDeactivate/canSetManager) + can(workspace.manageMembers); activity settings and leave: Admins; erasure: Super Admin; audit paging: auditScope(user)",
   },
   "src/server/realtime-server.ts": {
     policy: "realtime.connect (token) + subscribe denied by default",

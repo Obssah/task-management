@@ -15,6 +15,7 @@ import {
   reactivateAction,
   revokeInvitationAction,
   setManagerAction,
+  erasePersonAction,
 } from "./actions";
 
 type OrgRole = "SUPER_ADMIN" | "ADMIN" | "MEMBER" | "GUEST";
@@ -35,6 +36,7 @@ export interface AdminUserRow {
   active: boolean;
   twoFactor: boolean;
   lastActive: string | null;
+  erased: boolean;
 }
 
 interface PendingInvitation {
@@ -63,6 +65,7 @@ export function UsersSection({
   const [q, setQ] = useState("");
   const [inviting, setInviting] = useState(false);
   const [confirm, setConfirm] = useState<AdminUserRow | null>(null);
+  const [erasing, setErasing] = useState<AdminUserRow | null>(null);
   const [pending, start] = useTransition();
   const managers = useMemo(() => users.filter((u) => u.active && u.orgRole !== "GUEST"), [users]);
   const rows = users.filter((u) => `${u.name} ${u.email}`.toLowerCase().includes(q.toLowerCase()));
@@ -208,7 +211,7 @@ export function UsersSection({
                   )}
                 </td>
                 <td className="text-fg-muted tabular px-3">
-                  {u.lastActive ? dateFmt.format(new Date(u.lastActive)) : "Never"}
+                  {u.lastActive ? dateFmt.format(new Date(u.lastActive)) : "—"}
                 </td>
                 <td className="px-3">
                   <span className="inline-flex items-center gap-2">
@@ -237,15 +240,28 @@ export function UsersSection({
                             Deactivate
                           </Button>
                         )
-                      : canEditRole(u) && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => act(reactivateAction(u.id), `${u.name} reactivated`)}
-                            disabled={pending}
-                          >
-                            Reactivate
-                          </Button>
+                      : canEditRole(u) &&
+                        !u.erased && (
+                          <span className="inline-flex gap-1">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => act(reactivateAction(u.id), `${u.name} reactivated`)}
+                              disabled={pending}
+                            >
+                              Reactivate
+                            </Button>
+                            {isSuper && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setErasing(u)}
+                                disabled={pending}
+                              >
+                                Erase
+                              </Button>
+                            )}
+                          </span>
                         ))}
                 </td>
               </tr>
@@ -289,6 +305,26 @@ export function UsersSection({
           </ul>
         </section>
       )}
+
+      <Modal
+        open={!!erasing}
+        onOpenChange={(o) => !o && setErasing(null)}
+        title={`Erase ${erasing?.name ?? ""}?`}
+        description="Their name and email are replaced with a pseudonym everywhere, and their sign-in details, devices and activity signals are deleted. Tasks, comments, time and the audit log stay, credited to the pseudonym. This can’t be undone."
+      >
+        <div className="flex justify-end gap-2">
+          <Button onClick={() => setErasing(null)}>Cancel</Button>
+          <Button
+            variant="danger"
+            onClick={() => {
+              if (erasing) act(erasePersonAction(erasing.id), `${erasing.name} erased`);
+              setErasing(null);
+            }}
+          >
+            Erase permanently
+          </Button>
+        </div>
+      </Modal>
 
       <InviteDialog
         open={inviting}

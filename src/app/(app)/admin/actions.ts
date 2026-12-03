@@ -3,6 +3,8 @@
 import type { OrgRole, WorkspaceRole, WorkspaceVisibility } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import * as admin from "@/server/admin";
+import { listAuditLog } from "@/server/audit-log";
+import * as privacy from "@/server/privacy";
 import * as tracking from "@/server/time/tracking";
 import { requireUserForAction } from "@/server/session";
 
@@ -159,4 +161,70 @@ export async function saveTimeRulesAction(input: {
         : undefined,
     }),
   );
+}
+
+// ---------------------------------------------------------------- activity and audit (§6)
+
+export async function saveActivitySettingsAction(input: Record<string, unknown>) {
+  const user = await requireUserForAction();
+  const b = (v: unknown) => (v === undefined ? undefined : v === true);
+  const d = (v: unknown) =>
+    v === undefined ? undefined : v === null || v === "" ? null : Number(v);
+  const n = (v: unknown) => (v === undefined ? undefined : Number(v));
+  return run(() =>
+    privacy.saveActivitySettings(user, {
+      viewTracking: b(input?.viewTracking),
+      readReceipts: b(input?.readReceipts),
+      loginActivity: b(input?.loginActivity),
+      staleNotOpenedDays: d(input?.staleNotOpenedDays),
+      staleNoUpdateDays: d(input?.staleNoUpdateDays),
+      staleNoTimeDays: d(input?.staleNoTimeDays),
+      auditRetentionDays: n(input?.auditRetentionDays),
+      activityRetentionDays: n(input?.activityRetentionDays),
+    }),
+  );
+}
+
+export async function addLeaveAction(input: {
+  userId: string;
+  start: string;
+  end: string;
+  note?: string;
+}) {
+  const user = await requireUserForAction();
+  return run(() =>
+    privacy.addLeave(user, {
+      userId: String(input?.userId ?? ""),
+      start: String(input?.start ?? ""),
+      end: String(input?.end ?? ""),
+      note: input?.note ? String(input.note) : undefined,
+    }),
+  );
+}
+
+export async function removeLeaveAction(id: string) {
+  const user = await requireUserForAction();
+  return run(() => privacy.removeLeave(user, String(id ?? "")));
+}
+
+export async function erasePersonAction(userId: string) {
+  const user = await requireUserForAction();
+  return run(() => privacy.erasePerson(user, String(userId ?? "")));
+}
+
+/** "Load more" on the audit log screen; same scope and filters as the page. */
+export async function moreAuditAction(filter: Record<string, string | undefined>, before: string) {
+  const user = await requireUserForAction();
+  const s = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  return listAuditLog(user, {
+    q: s(filter?.q),
+    actorId: s(filter?.actor),
+    action: s(filter?.action),
+    entityType: s(filter?.type),
+    source: s(filter?.source),
+    from: s(filter?.from),
+    to: s(filter?.to),
+    before: String(before ?? ""),
+    limit: 100,
+  });
 }

@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { PrismaClient } from "@prisma/client";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
+import { flushActivity } from "../src/server/activity";
 import { runApprovalEscalations } from "../src/server/approvals";
 import { runFollowUps } from "../src/server/follow-ups";
 import { mailer } from "../src/server/mailer";
@@ -14,6 +15,7 @@ import {
 import type { NotifyPayload } from "../src/server/notifications/enqueue";
 import { createWebPushSender } from "../src/server/notifications/push";
 import { relayOnce } from "../src/server/outbox-relay";
+import { runRetention } from "../src/server/retention";
 import { runDueReminders } from "../src/server/reminders";
 import { purgeTrash, runScheduledRecurrences } from "../src/server/tasks/service";
 import { runForgottenTimers } from "../src/server/time/timers";
@@ -23,7 +25,6 @@ async function main() {
   const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
   const redis = new Redis(redisUrl);
   const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
-  const retentionDays = Number(process.env.AUDIT_RETENTION_DAYS ?? 3650);
   let stopping = false;
   let lastRelayOk = Date.now();
   const delivery: DeliveryDeps = {
@@ -69,25 +70,8 @@ async function main() {
   const worker = new Worker(
     "system",
     async (job) => {
-      if (job.name === "audit-retention") {
-        const cutoff = new Date(Date.now() - retentionDays * 86_400_000);
-        const purged = await prisma.$transaction(async (tx) => {
-          await tx.$executeRaw`SELECT set_config('app.audit_purge', 'on', true)`;
-          const n = await tx.$executeRaw`DELETE FROM audit_log WHERE created_at < ${cutoff}`;
-          await tx.auditLog.create({
-            data: {
-              orgId: "00000000-0000-0000-0000-000000000000",
-              action: "audit.purge",
-              entityType: "audit_log",
-              entityId: "00000000-0000-0000-0000-000000000000",
-              changes: { cutoff: cutoff.toISOString(), purged: n },
-              source: "SYSTEM",
-            },
-          });
-          return n;
-        });
-        return { purged };
-      }
+      // §6.3 retention: the only path that deletes audit entries; logs each purge.
+      if (job.name === "audit-retention") return { orgs: await runRetention(prisma) };
       if (job.name === "recurrences") return { created: await runScheduledRecurrences() };
       if (job.name === "trash-purge") return { purged: await purgeTrash() };
       if (job.name === "collaboration") {
@@ -95,6 +79,8 @@ async function main() {
         return {
           // §5.4 forgotten timers and §5.5 estimate thresholds on running time.
           timers: await runForgottenTimers(now, prisma),
+          // §6.1 last-active heartbeats, from Redis to the database.
+          active: await flushActivity(redis, prisma),
           followUps: await runFollowUps(now, prisma),
           approvals: await runApprovalEscalations(now, prisma),
           reminders: await runDueReminders(now, prisma),

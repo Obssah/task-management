@@ -28,6 +28,7 @@ const PAGES: [string, string][] = [
   ["Dashboard", "/dashboard"],
   ["Notification settings", "/settings/notifications"],
   ["Security settings", "/settings/security"],
+  ["My data", "/settings/my-data"],
   ["Admin settings", "/admin"],
   ["Component gallery", "/gallery"],
 ];
