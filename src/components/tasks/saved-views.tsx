@@ -4,7 +4,7 @@ import { Bookmark, Share2, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { deleteViewAction, saveViewAction } from "@/app/actions/tasks";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";

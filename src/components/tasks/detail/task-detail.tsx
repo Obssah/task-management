@@ -27,8 +27,8 @@ import {
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "@/lib/toast";
 import {
   addChecklistItemAction,
   addDependencyAction,
@@ -136,6 +136,34 @@ export function TaskDetail({
   const [showHistory, setShowHistory] = useState(false);
   const over = task.estimateMin !== null && task.loggedMin > task.estimateMin;
 
+  // Keyboard flow (WCAG 2.4.3): a task opened from a row or card takes focus, so nobody has
+  // to Tab past the whole list to reach it; Escape closes it and focus goes back to the row.
+  const articleRef = useRef<HTMLElement>(null);
+  const id = task.id;
+  useEffect(() => {
+    if (mode !== "panel") return;
+    if (document.activeElement?.closest("[data-task-row]"))
+      articleRef.current?.focus({ preventScroll: true });
+    return () => {
+      setTimeout(() => {
+        const a = document.activeElement;
+        if (a && a !== document.body) return;
+        document
+          .querySelector<HTMLElement>(`[data-task-row="${id}"]`)
+          ?.focus({ preventScroll: true });
+      }, 0);
+    };
+  }, [mode, id]);
+  const onEscape = (e: React.KeyboardEvent) => {
+    if (e.key !== "Escape" || !closeHref || e.defaultPrevented) return;
+    const t = e.target as HTMLElement;
+    // Only Escape pressed in the panel itself; fields, editors, menus and dialogs use their own.
+    if (!articleRef.current?.contains(t) || t.closest("input, textarea, select, [contenteditable]"))
+      return;
+    e.preventDefault();
+    router.push(closeHref, { scroll: false });
+  };
+
   return (
     <WorkflowProvider
       workflows={{
@@ -145,7 +173,13 @@ export function TaskDetail({
         },
       }}
     >
-      <article className="flex h-full flex-col" aria-labelledby={`task-title-${task.id}`}>
+      <article
+        ref={articleRef}
+        tabIndex={-1}
+        onKeyDown={onEscape}
+        className="flex h-full flex-col outline-none"
+        aria-labelledby={`task-title-${task.id}`}
+      >
         <header className="border-border flex h-12 shrink-0 items-center gap-2 border-b px-4">
           <nav aria-label="Location" className="text-fg-subtle min-w-0 truncate text-sm">
             {task.workspaceName} / {task.projectName} /{" "}

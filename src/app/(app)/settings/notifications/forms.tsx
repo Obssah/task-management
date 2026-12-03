@@ -5,7 +5,7 @@
  * defaults. Triggers the organization made mandatory are shown but cannot be turned off.
  */
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { saveMySettingsAction, saveOrgDefaultsAction } from "@/app/actions/collab";
 import { PushControl } from "@/components/app/push";
 import { Button } from "@/components/ui/button";

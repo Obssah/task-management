@@ -7,8 +7,11 @@ import { prisma } from "@/server/db";
 import {
   getProject,
   getTaskDetail,
+  BOARD_COLUMN,
+  countProjectTasks,
   getWorkflow,
   listProjectTasks,
+  PROJECT_PAGE,
   workspaceMembers,
   type SortKey,
   type TaskFilters,
@@ -69,8 +72,21 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     },
   };
 
-  const [tasks, workflow, members, labels, views, selected] = await Promise.all([
-    listProjectTasks(user, projectId, filters, sort),
+  // §12: big projects load a page at a time ("Show more" raises the limit in the URL).
+  const limit = Math.min(
+    5000,
+    Math.max(PROJECT_PAGE, Math.round(Number(one(sp.limit)) / PROJECT_PAGE) * PROJECT_PAGE || 0),
+  );
+  const [tasks, counts, workflow, members, labels, views, selected] = await Promise.all([
+    listProjectTasks(
+      user,
+      projectId,
+      filters,
+      // The calendar shows tasks by due date, so its page is the earliest due first.
+      layout === "calendar" ? "due" : sort,
+      layout === "board" ? { perStatus: BOARD_COLUMN } : { limit },
+    ),
+    countProjectTasks(user, projectId, filters),
     getWorkflow(ws.id),
     workspaceMembers(ws.id),
     prisma.label.findMany({
@@ -89,6 +105,9 @@ export default async function ProjectPage({ params, searchParams }: Props) {
       workspaceId={ws.id}
       title={project.name}
       tasks={tasks}
+      total={counts.total}
+      byStatus={counts.byStatus}
+      limit={limit}
       layout={layout}
       selected={selected && selected.projectId === projectId ? selected : null}
       today={localDate(new Date(), user.timezone)}

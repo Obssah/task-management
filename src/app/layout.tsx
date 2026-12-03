@@ -2,6 +2,7 @@ import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import localFont from "next/font/local";
+import { connection } from "next/server";
 import { Providers } from "@/components/app/providers";
 
 /**
@@ -31,7 +32,9 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  // Every page renders per request so its scripts carry that request's CSP nonce (src/proxy.ts).
+  await connection();
   return (
     <html lang="en" className={inter.variable} suppressHydrationWarning>
       <body>

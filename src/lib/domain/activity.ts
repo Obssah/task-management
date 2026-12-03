@@ -1,7 +1,7 @@
 /**
  * Activity signals and history wording (SPEC.md §6.1, §6.3). Pure: no database, no clock.
  */
-import { addDays, localParts } from "./working-time";
+import { localParts } from "./working-time";
 
 /** §6.1: one recorded view per person and task per 5 minutes at most. */
 export const VIEW_THROTTLE_MS = 5 * 60_000;
@@ -15,26 +15,47 @@ export interface StaleSchedule {
   leave: readonly { start: string; end: string }[];
 }
 
-const onLeave = (date: string, leave: StaleSchedule["leave"]) =>
-  leave.some((l) => date >= l.start && date <= l.end);
+const DAY = 86_400_000;
+/** Days since 1970-01-01 for a YYYY-MM-DD date. */
+const dayNo = (date: string) => {
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  return Date.UTC(y, m - 1, d) / DAY;
+};
+/** 1970-01-01 was a Thursday. */
+const dowOfDay = (n: number) => (((n + 4) % 7) + 7) % 7;
+/** Counting stops after about three years, however long a task has been untouched. */
+const MAX_DAYS = 1100;
 
 /**
  * Working days that have passed since `from`, counted by the person's local dates: each day
  * after the day of `from`, up to and including today, that is a working weekday, not a
  * holiday and not approved leave. Weekends, holidays and leave never make a task stale.
+ *
+ * Whole weeks are counted at once, then holidays and leave days are taken off, so the cost
+ * doesn't grow with the length of the gap (§12: this runs for every candidate task).
  */
 export function workingDaysSince(from: Date, now: Date, s: StaleSchedule): number {
   if (now <= from) return 0;
-  const start = localParts(from, s.timeZone).date;
-  const end = localParts(now, s.timeZone).date;
-  let n = 0;
-  // Bounded: a task untouched for years still stops counting after ~3 years of days.
-  for (let d = addDays(start, 1), i = 0; d <= end && i < 1100; d = addDays(d, 1), i++) {
-    const [y, m, dd] = d.split("-").map(Number) as [number, number, number];
-    const dow = new Date(Date.UTC(y, m - 1, dd)).getUTCDay();
-    if (s.days.includes(dow) && !s.holidays.has(d) && !onLeave(d, s.leave)) n++;
+  const start = dayNo(localParts(from, s.timeZone).date);
+  const end = Math.min(dayNo(localParts(now, s.timeZone).date), start + MAX_DAYS);
+  if (end <= start) return 0;
+  const working = (n: number) => s.days.includes(dowOfDay(n));
+  const span = end - start;
+  const weeks = Math.floor(span / 7);
+  let n = weeks * new Set(s.days).size;
+  for (let d = start + 1 + weeks * 7; d <= end; d++) if (working(d)) n++;
+  // Days off: holidays and leave inside the range that fall on working weekdays, once each.
+  const off = new Set<number>();
+  for (const h of s.holidays) {
+    const d = dayNo(h);
+    if (d > start && d <= end && working(d)) off.add(d);
   }
-  return n;
+  for (const l of s.leave) {
+    const a = Math.max(dayNo(l.start), start + 1);
+    const b = Math.min(dayNo(l.end), end);
+    for (let d = a; d <= b; d++) if (working(d)) off.add(d);
+  }
+  return n - off.size;
 }
 
 export type StaleKind = "not-opened" | "no-update" | "no-time";

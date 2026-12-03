@@ -10,6 +10,7 @@ import { StatusIcon } from "@/components/ui/status";
 import type { StatusCategory } from "@/lib/domain/workflow";
 import type { NavWorkspace } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { SHORTCUTS_EVENT } from "@/lib/shortcuts";
 
 interface Item {
   id: string;
@@ -31,6 +32,7 @@ const PAGES: [string, string][] = [
   ["My data", "/settings/my-data"],
   ["Admin settings", "/admin"],
   ["Component gallery", "/gallery"],
+  ["Keyboard shortcuts", "#shortcuts"],
 ];
 
 /**
@@ -102,7 +104,8 @@ export function CommandPalette({
   const go = (item: Item | undefined) => {
     if (!item) return;
     onOpenChange(false);
-    router.push(item.href);
+    if (item.href === "#shortcuts") window.dispatchEvent(new Event(SHORTCUTS_EVENT));
+    else router.push(item.href);
   };
 
   useEffect(() => {

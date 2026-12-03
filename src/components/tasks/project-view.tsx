@@ -4,9 +4,10 @@ import { CalendarDays, FolderOpen, GanttChart, Kanban, List, Plus, Table2 } from
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useState } from "react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
+import { singleKeyOn, typingOrBusy } from "@/lib/shortcuts";
 import type { Person, TaskDetail as Detail, TaskView, Workflow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { BulkBar } from "./bulk-bar";
@@ -39,6 +40,9 @@ export function ProjectView({
   workspaceId,
   title,
   tasks,
+  total,
+  byStatus,
+  limit,
   layout,
   selected,
   today,
@@ -54,6 +58,10 @@ export function ProjectView({
   workspaceId: string;
   title: string;
   tasks: TaskView[];
+  /** Matching top-level tasks in all, and per status; `tasks` may be the first page only. */
+  total: number;
+  byStatus: Record<string, number>;
+  limit: number;
   layout: Layout;
   selected: Detail | null;
   today: string;
@@ -85,6 +93,19 @@ export function ProjectView({
     else p.set("view", l);
     return `/projects/${projectId}${p.size ? `?${p}` : ""}`;
   };
+  // "C" creates a task (§3.3), unless the person is typing, a dialog or menu is open, or
+  // single-key shortcuts are switched off (WCAG 2.1.4).
+  useEffect(() => {
+    if (!canCreate) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "c" || e.shiftKey || !singleKeyOn() || typingOrBusy(e)) return;
+      e.preventDefault();
+      setCreating(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canCreate]);
+
   const toggle = (id: string) =>
     setSelection((s) => {
       const n = new Set(s);
@@ -106,7 +127,11 @@ export function ProjectView({
         <div className="flex min-w-0 flex-1 flex-col">
           <PageHeader
             title={title}
-            meta={`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}
+            meta={
+              layout !== "board" && total > tasks.length
+                ? `${tasks.length.toLocaleString()} of ${total.toLocaleString()} tasks`
+                : `${total.toLocaleString()} ${total === 1 ? "task" : "tasks"}`
+            }
             actions={
               canCreate ? (
                 <Button
@@ -173,6 +198,14 @@ export function ProjectView({
                 hrefFor={hrefFor}
                 canEdit={canEdit}
                 isManager={isManager}
+                counts={byStatus}
+                allHref={(status) => {
+                  const p = new URLSearchParams(base);
+                  p.delete("view");
+                  p.delete("status");
+                  p.set("status", status);
+                  return `/projects/${projectId}?${p}`;
+                }}
               />
             ) : layout === "list" ? (
               <TaskList tasks={tasks} statuses={workflow.statuses} hrefFor={hrefFor} />
@@ -195,6 +228,24 @@ export function ProjectView({
                   )
                 }
               />
+            )}
+            {layout !== "board" && total > tasks.length && tasks.length >= limit && (
+              <div className="flex items-center justify-center gap-3 p-4 text-sm">
+                <span className="text-fg-subtle">
+                  Showing {tasks.length.toLocaleString()} of {total.toLocaleString()}
+                </span>
+                <Link
+                  href={(() => {
+                    const p = new URLSearchParams(base);
+                    p.set("limit", String(limit + 200));
+                    return `/projects/${projectId}?${p}`;
+                  })()}
+                  scroll={false}
+                  className={buttonVariants({ size: "sm" })}
+                >
+                  Show more
+                </Link>
+              </div>
             )}
           </div>
         </div>

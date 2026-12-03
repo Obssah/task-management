@@ -10,7 +10,7 @@ import { Lock, LockOpen, Pencil, Trash2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { editEntryAction, setTaskTrackingAction } from "@/app/actions/time";
 import { updateTaskAction } from "@/app/actions/tasks";
 import { TASK_EVENT } from "@/components/app/live";

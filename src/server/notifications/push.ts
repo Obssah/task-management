@@ -4,6 +4,7 @@
  */
 import webpush from "web-push";
 import type { DeviceMessage } from "@/lib/domain/notifications";
+import { isPushServiceUrl } from "@/lib/push-endpoint";
 
 export interface PushTarget {
   endpoint: string;
@@ -34,6 +35,8 @@ export function createWebPushSender(): PushSender | null {
   webpush.setVapidDetails(process.env.VAPID_SUBJECT ?? "mailto:notifications@invalid", pub, priv);
   return {
     async send(t, msg) {
+      // Rows saved before endpoints were checked are dropped rather than contacted (SSRF).
+      if (!isPushServiceUrl(t.endpoint)) return "gone";
       try {
         await webpush.sendNotification(
           { endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } },

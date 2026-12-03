@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { createProjectAction, listTemplatesAction } from "@/app/actions/tasks";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";

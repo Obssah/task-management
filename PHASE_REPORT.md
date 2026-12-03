@@ -1,5 +1,55 @@
 # Phase report
 
+## Release 1 checks (four of five done; production deploy waiting on hosting)
+
+Full write-up: `docs/release-1.md`. Decisions D51–D57.
+
+### Done
+
+- **Security review (OWASP Top 10)**. Fixed: no Content-Security-Policy (now a per-request
+  nonce policy), no HSTS, no rate limits on exports, search and push changes (now per person
+  in Redis), push endpoints accepted any HTTPS URL (an SSRF path through the worker; now only
+  the browser vendors' push services), and deployed services would start with placeholder
+  secrets (now they refuse). Added Dependabot. Everything else checked out: access control,
+  injection, sanitising, CSV formulas, CSRF, open redirects, sessions.
+- **Accessibility check**. axe already passed everywhere; a keyboard walk-through found and
+  fixed four Level A issues: no skip link, focus left behind when a task opens (now moves into
+  the panel; Escape closes it and returns to the row), a "C" shortcut that was advertised but
+  did nothing, and single-key shortcuts that couldn't be turned off. The "?" shortcut list the
+  spec asks for now exists. Covered by `tests/e2e/keyboard.spec.ts`.
+- **Load test at seed scale** (500 people, 100,000 tasks). The first run found the project
+  page at 3.2 s, its board at 2.8 s and Needs attention at 8.7 s. After paging large projects,
+  per-column board limits, indexed Needs attention and faster staleness counting, every target
+  meets its budget at the modelled peak on the final build: worst read p95 255 ms (budget 300,
+  the 2,000-task project table), worst write p95 76 ms (budget 500). It runs nightly in CI. At twice the peak one web process is at the edge,
+  so production runs two or more.
+- **Backup and restore**. Backup and restore-test scripts are implemented and rehearsed on the
+  seed-scale data: restored, migrated, row counts matched, audit log still append-only,
+  signed-in smoke tests passed on the copy, copy dropped; 7 seconds. The weekly CI job runs the
+  same rehearsal until a host exists.
+
+### Checks
+
+Unit 182, integration 194 (+5 todo; new `security.test.ts`, 6 tests), end-to-end 63 (desktop + phone,
+new `keyboard.spec.ts`, axe light and dark). Lint, format and typecheck clean. Migrations: no
+drift; the one new migration adds two indexes. `pnpm audit --prod --audit-level high`: no known
+vulnerabilities. JS budget: heaviest route 192.1 KB gzip of 200 KB (a project with a task
+open). It measured 200.9 KB before toasts moved to first use (D57). Lighthouse passes signed in
+(12 pages, 5 runs each) and signed out. Total-blocking-time warnings only (225 ms and 249 ms
+against the 200 ms warning line; the error line is 400 ms). The first signed-in run crashed
+inside Lighthouse (`NO_NAVSTART` trace error on the task page); the re-run passed every page.
+Load test at seed scale: all 15 targets within budget. One integration run had a single
+failure whose details weren't captured; the next two full runs passed, so it is recorded here
+as an unexplained flake to watch in CI.
+
+### Still open
+
+- **Production deploy of v1.0.0 through the pipeline**: needs the hosting choice and the
+  GitHub repository. Then: the host adapter (`scripts/deploy/targets/<host>.sh`), environment
+  secrets, `DEPLOY_TARGET`, push, tag `v1.0.0`.
+- Email provider and VAPID keys.
+- A manual screen-reader pass (VoiceOver, NVDA) before the first production release.
+
 ## Phase 6: activity and audit (complete; Release 1 checks pending)
 
 ### Built

@@ -151,7 +151,7 @@ jobs:
     name: Speed budgets
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16
@@ -186,6 +186,13 @@ jobs:
       - name: Lighthouse, signed-out pages
         run: pnpm exec lhci autorun
         env: { LHCI_SET: public }
+      # §13.6: the nightly run adds the load test at seed scale (500 people, 100,000 tasks):
+      # p95 under 300 ms for reads and 500 ms for writes at the modelled peak.
+      - name: Load test at seed scale (nightly)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          pnpm db:seed:scale
+          node scripts/load-test.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

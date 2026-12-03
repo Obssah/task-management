@@ -129,3 +129,45 @@ describe("history wording §6.3", () => {
     expect(historyType("task.labels")).toBe("changes");
   });
 });
+
+describe("workingDaysSince matches a day-by-day count", () => {
+  // The reference: walk every local date after `from` up to today.
+  const naive = (from: Date, now: Date, s: StaleSchedule) => {
+    const day = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: s.timeZone }).format(d);
+    let n = 0;
+    const end = day(now);
+    for (let d = new Date(`${day(from)}T12:00:00Z`); ;) {
+      d = new Date(d.getTime() + 86_400_000);
+      const iso = d.toISOString().slice(0, 10);
+      if (iso > end) break;
+      const off = s.holidays.has(iso) || s.leave.some((l) => iso >= l.start && iso <= l.end);
+      if (s.days.includes(d.getUTCDay()) && !off) n++;
+    }
+    return n;
+  };
+  it("for random gaps, schedules, holidays and overlapping leave", () => {
+    let seed = 7;
+    const rnd = (n: number) => (((seed = (seed * 48271) % 2147483647) % n) + n) % n;
+    for (let i = 0; i < 300; i++) {
+      const from = new Date(Date.UTC(2026, 0, 1) + rnd(400) * 86_400_000 + rnd(86_400_000));
+      const now = new Date(from.getTime() + rnd(200) * 86_400_000 + rnd(86_400_000));
+      const day = (k: number) =>
+        new Date(from.getTime() + k * 86_400_000).toISOString().slice(0, 10);
+      const s: StaleSchedule = {
+        timeZone: ["UTC", "Africa/Addis_Ababa", "America/Los_Angeles"][rnd(3)]!,
+        days: [
+          [1, 2, 3, 4, 5],
+          [0, 1, 2, 3, 4],
+          [1, 3, 5],
+          [0, 1, 2, 3, 4, 5, 6],
+        ][rnd(4)]!,
+        holidays: new Set([day(rnd(60)), day(rnd(60)), day(rnd(200))]),
+        leave: [
+          { start: day(rnd(30)), end: day(30 + rnd(10)) },
+          { start: day(25 + rnd(10)), end: day(40 + rnd(5)) },
+        ],
+      };
+      expect(workingDaysSince(from, now, s)).toBe(naive(from, now, s));
+    }
+  });
+});

@@ -31,6 +31,8 @@ export interface AttentionPayload {
   approvals: ApprovalView[];
   items: AttentionTask[];
   isManager: boolean;
+  /** Items listed per kind at most; a full group says so. */
+  perKind: number;
 }
 
 const OPEN = ["NOT_STARTED", "ACTIVE", "REVIEW", "PAUSED"] as const;
@@ -44,6 +46,9 @@ function scope(user: CurrentUser): Prisma.TaskWhereInput | null {
   return { AND: [taskWhere(user.actor), { archivedAt: null }, { OR: or }] };
 }
 
+/** Most items listed per kind (§12); the oldest or most overdue come first. */
+export const PER_KIND = 100;
+
 const days = (ms: number) => Math.max(1, Math.round(ms / 86_400_000));
 
 export async function listAttention(
@@ -55,24 +60,40 @@ export async function listAttention(
   const reports = await prisma.user.count({ where: { reportingManagerId: user.id } });
   const isManager =
     reports > 0 || [...user.actor.memberships.values()].includes("MANAGER") || approvals.length > 0;
-  if (!where) return { approvals, items: [], isManager };
+  if (!where) return { approvals, items: [], isManager, perKind: PER_KIND };
 
-  const tasks = await prisma.task.findMany({
-    where: {
-      AND: [
-        where,
-        {
-          OR: [{ needsReassignment: true }, { status: { category: { in: [...OPEN] } } }],
-        },
-      ],
-    },
-    include: {
-      status: true,
-      project: { select: { key: true } },
-      assignees: { include: { user: { select: { id: true, name: true } } } },
-    },
-    take: 1000,
-  });
+  // §12: at scale a manager can see tens of thousands of open tasks, so each kind is found
+  // by its own indexed query and capped; the oldest open tasks are the staleness candidates.
+  const include = {
+    status: true,
+    project: { select: { key: true } },
+    assignees: { include: { user: { select: { id: true, name: true } } } },
+  } satisfies Prisma.TaskInclude;
+  const openWhere = { status: { category: { in: [...OPEN] } } } satisfies Prisma.TaskWhereInput;
+  const pick = (w: Prisma.TaskWhereInput, orderBy: Prisma.TaskOrderByWithRelationInput) =>
+    prisma.task.findMany({ where: { AND: [where, w] }, include, orderBy, take: PER_KIND });
+  const groups = await Promise.all([
+    pick({ needsReassignment: true }, { updatedAt: "asc" }),
+    pick({ ...openWhere, dueAt: { lt: now } }, { dueAt: "asc" }),
+    pick({ ...openWhere, status: { name: "Blocked", category: "PAUSED" } }, { updatedAt: "asc" }),
+    pick(
+      {
+        ...openWhere,
+        estimateCurrentMin: { not: null },
+        timeEntries: { some: { deletedAt: null } },
+      },
+      { updatedAt: "asc" },
+    ),
+    pick(
+      { status: { category: { in: ["NOT_STARTED", "ACTIVE", "REVIEW"] } } },
+      { updatedAt: "asc" },
+    ),
+    pick(
+      { ...openWhere, followUps: { some: { requests: { some: { state: "MISSED" } } } } },
+      { updatedAt: "asc" },
+    ),
+  ]);
+  const tasks = [...new Map(groups.flat().map((t) => [t.id, t])).values()];
   const ids = tasks.map((t) => t.id);
   // §6.1 staleness: working days, ignoring weekends, holidays and leave. Paused work is
   // paused on purpose, so it isn't flagged.
@@ -156,5 +177,11 @@ export async function listAttention(
         `Follow-up missed ${r.respondBy ? `since ${r.respondBy.toISOString().slice(0, 10)}` : ""}`.trim(),
     });
   }
-  return { approvals, items, isManager };
+  const per = new Map<AttentionKind, number>();
+  const shown = items.filter((i) => {
+    const n = (per.get(i.kind) ?? 0) + 1;
+    per.set(i.kind, n);
+    return n <= PER_KIND;
+  });
+  return { approvals, items: shown, isManager, perKind: PER_KIND };
 }

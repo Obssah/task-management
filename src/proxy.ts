@@ -1,9 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { buildCsp } from "@/lib/csp";
 
 /**
  * Optimistic redirect for signed-out visitors (no session cookie). This is a convenience, not
  * the access control: every page, action and query checks the session on the server (§1.3).
- * Also passes the path to server components so sign-in can return the user where they were.
+ * Also passes the path to server components so sign-in can return the user where they were,
+ * and sets the per-request Content-Security-Policy nonce (Next.js reads it from the request
+ * header and adds it to its own scripts).
  */
 const PUBLIC = [
   "/sign-in",
@@ -19,6 +22,13 @@ export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const headers = new Headers(request.headers);
   headers.set("x-pathname", pathname + search);
+  const nonce = btoa(crypto.randomUUID());
+  const csp = buildCsp(nonce, {
+    realtimeUrl: process.env.REALTIME_PUBLIC_URL ?? process.env.NEXT_PUBLIC_REALTIME_URL,
+    dev: process.env.NODE_ENV !== "production",
+  });
+  headers.set("x-nonce", nonce);
+  headers.set("content-security-policy", csp);
 
   const isPublic = PUBLIC.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const hasSession =
@@ -29,7 +39,9 @@ export function proxy(request: NextRequest) {
     url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname + search)}`;
     return NextResponse.redirect(url);
   }
-  return NextResponse.next({ request: { headers } });
+  const res = NextResponse.next({ request: { headers } });
+  res.headers.set("content-security-policy", csp);
+  return res;
 }
 
 export const config = {

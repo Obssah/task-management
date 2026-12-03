@@ -4,6 +4,7 @@ import { TRIGGERS, TRIGGER_KINDS, channelsFor, type TriggerKind } from "@/lib/do
 import { recordEvent } from "../audit";
 import { prisma } from "../db";
 import type { CurrentUser } from "../session";
+import { isPushServiceUrl } from "@/lib/push-endpoint";
 
 export interface TriggerRow {
   kind: TriggerKind;
@@ -191,7 +192,7 @@ export async function savePushSubscription(
   const endpoint = typeof sub.endpoint === "string" ? sub.endpoint : "";
   const p256dh = typeof sub.keys?.p256dh === "string" ? sub.keys.p256dh : "";
   const auth = typeof sub.keys?.auth === "string" ? sub.keys.auth : "";
-  if (!/^https:\/\//.test(endpoint) || endpoint.length > 2000 || !p256dh || !auth) return false;
+  if (!isPushServiceUrl(endpoint) || !p256dh || !auth) return false;
   await prisma.pushSubscription.upsert({
     where: { endpoint },
     create: {

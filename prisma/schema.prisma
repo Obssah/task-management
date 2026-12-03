@@ -345,6 +345,9 @@ model Task {
   @@index([recurrenceMode, nextOccurrenceAt])
   @@index([projectId, statusId])
   @@index([accountableAssigneeId, dueAt])
+  /// §12: Needs attention lists the most overdue and the longest-untouched tasks first.
+  @@index([dueAt])
+  @@index([updatedAt])
   @@index([parentId])
   @@map("tasks")
 }

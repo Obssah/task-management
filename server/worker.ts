@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { assertDeployEnv } from "../src/server/env-check";
 import { PrismaClient } from "@prisma/client";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
@@ -21,6 +22,7 @@ import { purgeTrash, runScheduledRecurrences } from "../src/server/tasks/service
 import { runForgottenTimers } from "../src/server/time/timers";
 
 async function main() {
+  assertDeployEnv("worker");
   const prisma = new PrismaClient();
   const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
   const redis = new Redis(redisUrl);

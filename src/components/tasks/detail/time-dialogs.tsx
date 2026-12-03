@@ -2,7 +2,7 @@
 
 /** Log, edit and remove time entries (SPEC.md §5.6). Loaded when one of them opens (§12). */
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { deleteEntryAction } from "@/app/actions/time";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";

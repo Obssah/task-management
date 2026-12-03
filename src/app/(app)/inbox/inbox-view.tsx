@@ -25,7 +25,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { inboxAction, markAllReadAction, markReadAction, snoozeAction } from "@/app/actions/collab";
 import { useLive } from "@/components/app/live";
 import { PushControl } from "@/components/app/push";

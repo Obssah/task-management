@@ -3,12 +3,14 @@ import { NextResponse } from "next/server";
 import { csv, xlsx } from "@/lib/xlsx";
 import { recordEvent } from "@/server/audit";
 import { prisma } from "@/server/db";
+import { allow, tooMany } from "@/server/rate-limit";
 import { getCurrentUser } from "@/server/session";
 import { exportRows, getWeek } from "@/server/time/timesheets";
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ ok: false }, { status: 401 });
+  if (!(await allow("export", user.id))) return tooMany();
   const url = new URL(req.url);
   const format = url.searchParams.get("format") === "xlsx" ? "xlsx" : "csv";
   const r = await getWeek(user, url.searchParams.get("user"), url.searchParams.get("week"));

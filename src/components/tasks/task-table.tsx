@@ -86,6 +86,7 @@ export function TaskTable({
           <div
             role="row"
             key={t.id}
+            data-task-row={t.id}
             tabIndex={0}
             onClick={() => router.push(href, { scroll: false })}
             onKeyDown={(e) => {

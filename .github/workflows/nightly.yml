@@ -26,16 +26,36 @@ jobs:
     if: github.event.schedule == '43 2 * * 0' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: restore-test
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: taskmgmt }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U app" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://app:app@localhost:5432/taskmgmt
+      # A scratch server: restores go into throwaway databases here, never production.
+      RESTORE_ADMIN_URL: postgresql://app:app@localhost:5432/postgres
+      DEPLOY_TARGET: "${{ vars.DEPLOY_TARGET }}"
     steps:
       - uses: actions/checkout@v4
-      - name: Restore latest production backup into an isolated environment and smoke test it
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: sudo apt-get install -y postgresql-client-16 || sudo apt-get install -y postgresql-client
+      # With a host: restore the latest production backup. Without one yet: rehearse the same
+      # scripts on a seed-scale database so they can't rot before the first deploy.
+      - name: Rehearsal backup (no host configured yet)
+        if: vars.DEPLOY_TARGET == ''
         run: |
-          if [ -z "${{ vars.DEPLOY_TARGET }}" ]; then
-            echo "::warning::No DEPLOY_TARGET configured yet; restore test skipped."
-            exit 0
-          fi
-          scripts/deploy/restore-test.sh
-        env: { DEPLOY_TARGET: "${{ vars.DEPLOY_TARGET }}" }
+          pnpm db:deploy
+          pnpm db:seed --reset
+          pnpm db:seed:scale
+          scripts/deploy/backup.sh
+      - name: Restore into a throwaway database, migrate, check and drop it
+        run: scripts/deploy/restore-test.sh
 
   report-failure:
     needs: [full-suite, restore-test]

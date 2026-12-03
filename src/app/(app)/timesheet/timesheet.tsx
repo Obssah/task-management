@@ -4,7 +4,7 @@ import { Check, ChevronLeft, ChevronRight, Download, Lock, Send, X } from "lucid
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { decideWeekAction, submitWeekAction } from "@/app/actions/time";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";

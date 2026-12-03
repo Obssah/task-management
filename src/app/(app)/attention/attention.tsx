@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { createFollowUpAction } from "@/app/actions/collab";
 import { Button } from "@/components/ui/button";
 import { Avatar, EmptyState, PageHeader } from "@/components/ui/misc";
@@ -139,6 +139,11 @@ export function Attention({ data }: { data: AttentionPayload }) {
                     <Item key={item.id} item={item} onChanged={refresh} />
                   ))}
                 </ul>
+                {group.length >= data.perKind && (
+                  <p className="text-fg-subtle border-border border-b px-4 py-2 text-xs sm:px-6">
+                    Showing the {data.perKind} that have waited longest.
+                  </p>
+                )}
               </section>
             );
           })}

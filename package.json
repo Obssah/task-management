@@ -25,6 +25,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
+    "db:seed:scale": "tsx prisma/seed-scale.ts",
     "postinstall": "prisma generate",
     "test:integration": "vitest run --config vitest.integration.config.mts"
   },

@@ -318,15 +318,57 @@ export async function listProjectTasks(
   projectId: string,
   filters: TaskFilters = { includeClosed: true },
   sort: SortKey = "number",
+  opts: { limit?: number; perStatus?: number } = {},
 ): Promise<TaskView[]> {
+  const where: Prisma.TaskWhereInput = {
+    AND: [{ projectId, parentId: null }, taskWhere(user.actor), filterWhere(filters)],
+  };
+  // §12: a large project is shown a page at a time; the board takes the first cards of each
+  // column instead, so every column is filled however the tasks are spread.
+  if (opts.perStatus) {
+    const statuses = await prisma.task.groupBy({ by: ["statusId"], where });
+    const rows = (
+      await Promise.all(
+        statuses.map((s) =>
+          prisma.task.findMany({
+            where: { AND: [where, { statusId: s.statusId }] },
+            include: taskInclude,
+            orderBy: ORDER[sort],
+            take: opts.perStatus,
+          }),
+        ),
+      )
+    ).flat();
+    return views(rows);
+  }
   const rows = await prisma.task.findMany({
-    where: { AND: [{ projectId, parentId: null }, taskWhere(user.actor), filterWhere(filters)] },
+    where,
     include: taskInclude,
     orderBy: ORDER[sort],
-    take: 2000,
+    take: Math.min(opts.limit ?? PROJECT_PAGE, 5000),
   });
   return views(rows);
 }
+
+/** How many top-level tasks match, in total and per status (for "200 of 1,823", columns). */
+export async function countProjectTasks(
+  user: CurrentUser,
+  projectId: string,
+  filters: TaskFilters = { includeClosed: true },
+): Promise<{ total: number; byStatus: Record<string, number> }> {
+  const groups = await prisma.task.groupBy({
+    by: ["statusId"],
+    where: { AND: [{ projectId, parentId: null }, taskWhere(user.actor), filterWhere(filters)] },
+    _count: { _all: true },
+  });
+  const byStatus = Object.fromEntries(groups.map((g) => [g.statusId, g._count._all]));
+  return { total: groups.reduce((n, g) => n + g._count._all, 0), byStatus };
+}
+
+/** Rows shown before "Show more" in a project's table, list, calendar and timeline. */
+export const PROJECT_PAGE = 200;
+/** Cards shown per board column before "Show all". */
+export const BOARD_COLUMN = 50;
 
 export type Scope = "mine" | "assigned-by-me" | "overdue" | "waiting";
 

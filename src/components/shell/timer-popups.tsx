@@ -6,7 +6,7 @@
  * them is due, so they never weigh on first load (§12).
  */
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   answerPromptAction,
   resolveReviewAction,

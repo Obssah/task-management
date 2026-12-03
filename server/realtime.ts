@@ -1,6 +1,8 @@
 import { createRealtimeServer } from "../src/server/realtime-server";
+import { assertDeployEnv } from "../src/server/env-check";
 
 async function main() {
+  assertDeployEnv("realtime");
   const port = Number(process.env.REALTIME_PORT ?? 3001);
   const secret = process.env.REALTIME_SECRET;
   if (!secret) throw new Error("REALTIME_SECRET is required");

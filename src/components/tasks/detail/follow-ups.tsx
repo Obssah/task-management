@@ -3,7 +3,7 @@
 /** Follow-ups on the task panel (SPEC.md §7.3). */
 import { BellRing, X } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   cancelFollowUpAction,
   createFollowUpAction,

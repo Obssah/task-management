@@ -12,3 +12,4 @@ test-results
 coverage
 tests/e2e/.auth
 dump.rdb
+/backups

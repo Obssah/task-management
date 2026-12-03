@@ -48,9 +48,50 @@ Release notes are generated from commit titles (Conventional Commits) and list m
 
 ## Backups and restore
 
-Weekly, the `Nightly` workflow restores the latest production backup into an isolated
-environment, runs migrations and smoke tests, then destroys it. A failed restore is a release
-blocker. Implemented in `scripts/deploy/restore-test.sh` once the host is chosen.
+- **Backup**: `scripts/deploy/backup.sh` runs before every production deploy (and on the host's
+  schedule). It writes a compressed `pg_dump` and a manifest (checksum, migration level, row
+  counts), then hands both to the host adapter's `upload_backup`
+  (`scripts/deploy/targets/$DEPLOY_TARGET.sh`, written with the hosting choice).
+- **Restore test**: weekly, the `Nightly` workflow runs `scripts/deploy/restore-test.sh`. It
+  fetches the latest backup, restores it into a new throwaway database, applies migrations,
+  compares row counts with the manifest, checks the audit log still refuses edits, and drops
+  the copy. With `RESTORE_SMOKE=1` and a build it also starts the app on the copy and runs the
+  signed-in smoke tests. Until a host exists the job rehearses on a seed-scale database. A
+  failed restore is a release blocker.
+- **Real restore** (incident): run `restore-test.sh` first to prove the backup, then restore the
+  same file into the production server with `pg_restore --clean --if-exists --no-owner` during a
+  maintenance window, run migrations, and run `scripts/smoke.mjs` with the smoke account.
+
+Local rehearsal:
+
+```bash
+DATABASE_URL=postgresql://app:app@localhost:5432/taskmgmt scripts/deploy/backup.sh
+```
+
+```bash
+RESTORE_ADMIN_URL=postgresql://app:app@localhost:5432/postgres RESTORE_SMOKE=1 SMOKE_EMAIL=admin@demo.test SMOKE_PASSWORD=demo-password-123 scripts/deploy/restore-test.sh
+```
+
+## Load test
+
+Nightly CI seeds 500 people and 100,000 tasks (`pnpm db:seed:scale`) and runs
+`scripts/load-test.mjs` against the production build: 10 requests a second for 90 s, p95 under
+300 ms for reads and 500 ms for writes. Locally, against `pnpm start` on a database with the
+demo and scale seeds:
+
+```bash
+LOAD_BASE_URL=http://localhost:3200 node scripts/load-test.mjs
+```
+
+One web process is at the edge at twice the modelled peak; run at least two web instances in
+production (D53).
+
+## Production configuration checks
+
+When `APP_URL` is HTTPS, the web, realtime and worker processes refuse to start if a secret is
+missing, shorter than 32 characters or a placeholder, or if `AUTH_RATE_LIMIT=off` is set
+(`src/server/env-check.ts`). Set `REDIS_URL` for the web process too: it holds the per-person
+rate limits.
 
 ## Key rotation
 

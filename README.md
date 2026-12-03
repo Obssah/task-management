@@ -65,6 +65,8 @@ Open http://localhost:3000 and sign in with a demo account (password `demo-passw
 | `guest@demo.test`      | Guest       | Sees only the shared Mobile project          |
 
 `pnpm db:seed --reset` restores the demo data. The demo seed refuses to run in production.
+`pnpm db:seed:scale`, run after the demo seed on a separate database, adds 500 people and
+100,000 tasks for the load test (`scripts/load-test.mjs`, see `docs/operations.md`).
 
 To run the production images exactly as they deploy:
 

@@ -4,7 +4,7 @@
 import { Check, ShieldQuestion } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { decideApprovalAction, taskApprovalsAction } from "@/app/actions/collab";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";

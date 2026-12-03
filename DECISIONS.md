@@ -393,3 +393,89 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
   restore, v1.0.0 through the pipeline) need the hosting choice and the GitHub repository.
 - The project page with a task open is at 199.6 KB of 200 KB; the next feature on that page
   must first make room (candidates: the description editor toolbar, the status menu).
+  (Resolved in Release 1 by D57.)
+
+## D51. Large projects load a page at a time
+
+- Release 1's load test (500 people, 100,000 tasks) found a 2,000-task project took 3.2 s and
+  its board 2.8 s: every row was rendered and sent. The table, list, timeline and calendar now
+  show the first 200 top-level tasks with "Show more" (the limit is in the URL, so Back and
+  shared links keep it), and the header says "200 of 1,823 tasks". The calendar's page is the
+  earliest due first. The board shows the first 50 cards of each column, with the column's
+  real count and "Show all N in the table", which opens the table filtered to that status.
+- Totals come from one grouped count per page view, so the numbers stay exact when filters
+  change.
+
+## D52. Needs attention at scale
+
+- The list used to read up to 1,000 arbitrary open tasks and check each; at scale that took
+  1.3 s and missed most of what it should list. Each kind is now its own indexed query, most
+  urgent first (most overdue, longest untouched), capped at 100 per kind with "Showing the 100
+  that have waited longest". New indexes on `tasks(due_at)` and `tasks(updated_at)`.
+- Working-day counting for staleness is now arithmetic (whole weeks at once, then holidays and
+  leave taken off) instead of a day-by-day walk, and time-zone formatters are reused instead
+  of built per call. A unit test checks it against the day-by-day count on 300 random cases.
+  Needs attention went from 1,265 ms to 74 ms of server time at seed scale.
+
+## D53. Load model and budgets
+
+- `scripts/load-test.mjs` drives real pages, GET routes and server actions (called the way the
+  browser calls them) with arrivals at a fixed rate, so slow answers don't slow the test down.
+  The modelled peak is a fifth of 500 people active, one request each every ten seconds: 10
+  requests a second, spread over 15 targets for 90 s. Budgets are §12's: p95 under 300 ms for
+  reads, 500 ms for writes. It runs nightly in CI on a seed-scale database
+  (`pnpm db:seed:scale`).
+- At twice the modelled peak one web process is at the edge (two pages at 300–311 ms p95), so
+  production runs at least two web instances behind the load balancer.
+
+## D54. Security hardening from the Release 1 review
+
+- **Content-Security-Policy** with a per-request nonce set in `src/proxy.ts`; scripts run only
+  with the nonce ('strict-dynamic' for Next.js's own chunks). Styles allow inline attributes,
+  which can't run code. Every page now renders per request (the root layout calls
+  `connection()`), which is what a nonce needs; the three pages that were static are trivial.
+- **HSTS** and Cross-Origin-Opener-Policy once served over HTTPS.
+- **Rate limits per person** in Redis, shared by all web instances: exports 10 a minute, search
+  120, push subscription changes 20. A Redis outage allows requests rather than locking people
+  out. Sign-in, password reset and 2FA keep Better Auth's limits plus account lockout.
+- **Deployed services refuse placeholder secrets**: when APP_URL is HTTPS, the web, realtime
+  and worker processes stop at start-up if a secret is missing, short or a placeholder, or if
+  the test-only `AUTH_RATE_LIMIT=off` is set.
+- **Push endpoints** are limited to the browser vendors' push services (FCM, Mozilla, Windows,
+  Apple), checked on save and again before sending; before, any HTTPS URL was accepted and
+  the worker would POST to it (SSRF).
+- The push subscription route also rejects cross-site Origins (the cookie is SameSite=Lax
+  already). Dependabot now proposes weekly updates. Full findings: `docs/release-1.md`.
+
+## D55. Keyboard use
+
+- A "Skip to content" link is the first Tab stop on every signed-in page (WCAG 2.4.1).
+- Opening a task from a row or card moves focus into its panel; Escape in the panel closes it
+  and puts focus back on the row (WCAG 2.4.3). Escape in a field, editor, menu or dialog still
+  belongs to that control.
+- "C" now really opens New task in a project (the button already advertised it). "?" lists
+  the shortcuts, also reachable from the command palette; single-key shortcuts can be turned
+  off there per device, for speech-input users (WCAG 2.1.4).
+
+## D56. Backups and the restore test
+
+- `scripts/deploy/backup.sh`: a compressed `pg_dump` (custom format) plus a manifest with its
+  checksum, migration level and row counts of the main tables. Storage is a host adapter
+  (`scripts/deploy/targets/<target>.sh` with `upload_backup` and `fetch_latest_backup`), to be
+  written with the hosting choice; without one the backup stays local and a deploy with a
+  target set fails.
+- `scripts/deploy/restore-test.sh` restores into a new throwaway database, applies
+  migrations, compares row counts with the manifest, checks the audit log still refuses edits,
+  optionally starts the app on the copy and runs the signed-in smoke tests, then drops the
+  copy. Until a host exists, the weekly job rehearses the same scripts on a seed-scale
+  database so they can't rot before the first production backup.
+
+## D57. Toasts load on first use
+
+- The toast library was in every page's first load (about 10 KB gzip) although a toast only
+  ever follows something the person did or something arriving from the server.
+  `src/lib/toast.tsx` keeps the same calls; the library and its container load on the first
+  click or key press, or the first toast, and calls made before then are queued. Ids are
+  chosen locally so "Connection lost" can be dismissed later. Every page is about 9 KB
+  lighter; the heaviest (a project with a task open) went from 200.9 KB to 192.1 KB, which
+  pays for this release's keyboard and paging work and leaves room for the next feature.

@@ -4,11 +4,13 @@ import { csv } from "@/lib/xlsx";
 import { recordEvent } from "@/server/audit";
 import { auditCsvRows, auditScope, listAuditLog } from "@/server/audit-log";
 import { prisma } from "@/server/db";
+import { allow, tooMany } from "@/server/rate-limit";
 import { getCurrentUser } from "@/server/session";
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ ok: false }, { status: 401 });
+  if (!(await allow("export", user.id))) return tooMany();
   if (!(await auditScope(user))) return NextResponse.json({ ok: false }, { status: 404 });
   const p = new URL(req.url).searchParams;
   const filter = {

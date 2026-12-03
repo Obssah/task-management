@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useStore } from "@/components/app/store";
 import { AvatarStack } from "@/components/ui/misc";
 import { PriorityBadge, StatusIcon } from "@/components/ui/status";
@@ -25,8 +25,13 @@ export function TaskBoard({
   hrefFor,
   canEdit,
   isManager,
+  counts,
+  allHref,
 }: {
   tasks: TaskView[];
+  /** Server totals per status; a column with more than it shows links to the full list. */
+  counts?: Record<string, number>;
+  allHref?: (status: string) => string;
   statuses: StatusOption[];
   moves: Record<string, string[]>;
   hrefFor: (id: string) => string;
@@ -57,6 +62,10 @@ export function TaskBoard({
     >
       {columns.map((col) => {
         const items = view.filter((t) => t.statusId === col.id);
+        const hidden = Math.max(
+          0,
+          (counts?.[col.id] ?? 0) - tasks.filter((t) => t.statusId === col.id).length,
+        );
         const allowed = dragging ? canDrop(dragging, col) : false;
         return (
           <section
@@ -84,7 +93,9 @@ export function TaskBoard({
             <h2 className="flex h-8 items-center gap-2 px-1 text-sm font-medium">
               <StatusIcon status={col.name} category={col.category} />
               {col.name}
-              <span className="text-fg-subtle tabular">{items.length}</span>
+              <span className="text-fg-subtle tabular">
+                {(items.length + hidden).toLocaleString()}
+              </span>
             </h2>
             <div
               className={cn(
@@ -97,6 +108,7 @@ export function TaskBoard({
               {items.map((t) => (
                 <Link
                   key={t.id}
+                  data-task-row={t.id}
                   href={hrefFor(t.id)}
                   scroll={false}
                   draggable={canEdit}
@@ -139,6 +151,14 @@ export function TaskBoard({
                   </div>
                 </Link>
               ))}
+              {hidden > 0 && allHref && (
+                <Link
+                  href={allHref(col.name)}
+                  className="text-fg-muted hover:text-fg hover:bg-bg-hover rounded-md px-2 py-1.5 text-center text-sm"
+                >
+                  Show all {(items.length + hidden).toLocaleString()} in the table
+                </Link>
+              )}
             </div>
           </section>
         );

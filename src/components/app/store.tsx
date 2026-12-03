@@ -25,7 +25,7 @@ import {
   useTransition,
   type ReactNode,
 } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { pauseTimerAction, startTimerAction, stopTimerAction } from "@/app/actions/time";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";

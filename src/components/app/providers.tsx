@@ -2,7 +2,7 @@
 
 import { ThemeProvider } from "next-themes";
 import type { ReactNode } from "react";
-import { Toaster } from "sonner";
+import { LazyToaster } from "@/lib/toast";
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
@@ -14,7 +14,7 @@ export function Providers({ children }: { children: ReactNode }) {
     >
       {children}
       {/* §8.2 toasts: bottom-right, 6 s, pause on hover, max 3 visible. */}
-      <Toaster
+      <LazyToaster
         position="bottom-right"
         duration={6000}
         visibleToasts={3}
