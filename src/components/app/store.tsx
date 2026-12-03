@@ -1,12 +1,17 @@
 "use client";
 
 /**
- * Client state: optimistic task changes and the running timer.
+ * Client state: optimistic task changes and the person's timers.
  *
  * Mutations (SPEC.md §3.3): a change is shown at once (an override on the server task), sent
  * to the server, and on success the page re-renders with server truth. On refusal it rolls
  * back with the server’s message; on a version conflict a popup shows what changed (§4.3);
  * on a lost connection it retries for up to 60 seconds before rolling back.
+ *
+ * Timers (SPEC.md §5.3): the server owns them. Every tab asks for them on load, on focus, on
+ * reconnect, every 30 seconds and on a live timer event; that request is also the heartbeat
+ * the server uses to notice idle and closed apps (§5.4). Elapsed time is shown from server
+ * timestamps corrected for this device's clock offset.
  */
 import { useRouter } from "next/navigation";
 import {
@@ -21,9 +26,12 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
+import { pauseTimerAction, startTimerAction, stopTimerAction } from "@/app/actions/time";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
 import type { TaskView } from "@/lib/types";
+import type { TimerView } from "@/server/time/timers";
+import { TASK_EVENT } from "./live";
 
 /** Optimistic patch: any task field, including detail-only ones (e.g. `deleted`). */
 export type TaskPatch = Partial<TaskView> & Record<string, unknown>;
@@ -36,9 +44,15 @@ export interface TimerTask {
 
 export interface RunningTimer {
   task: TimerTask;
+  /** Start of the open segment, on this device's clock. */
   startedAt: number;
+  /** The person's earlier time on the task. */
   carriedMs: number;
 }
+
+export type { TimerView };
+
+const SYNC_MS = 30_000;
 
 export type ActionResult =
   | { ok: true; version?: number }
@@ -63,7 +77,16 @@ interface MutateOptions {
 
 interface Store {
   timer: RunningTimer | null;
+  /** Every timer the person has (running and paused), from the server. */
+  timers: TimerView[];
+  /** Server time minus device time, ms. */
+  skew: number;
   pendingSwitch: TimerTask | null;
+  /** Task that just went over its estimate with no reason (§5.5). */
+  overrun: TimerTask | null;
+  clearOverrun: () => void;
+  syncTimers: (heartbeat?: boolean) => Promise<void>;
+  setTimers: (timers: TimerView[]) => void;
   /** Apply pending optimistic changes to a server task. */
   local: <T extends TaskView>(t: T) => T;
   /** Run a server action with an optimistic patch. Resolves to the final result. */
@@ -78,10 +101,12 @@ interface Store {
     opts: MutateOptions,
   ) => Promise<ActionResult>;
   pending: boolean;
-  startTimer: (task: TimerTask) => void;
-  confirmSwitch: () => void;
+  startTimer: (task: TimerTask) => Promise<void>;
+  confirmSwitch: () => Promise<void>;
   cancelSwitch: () => void;
-  stopTimer: () => void;
+  pauseTimer: (taskId: string) => Promise<void>;
+  /** Stop the given timer, or the running one. */
+  stopTimer: (taskId?: string) => Promise<void>;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -93,9 +118,10 @@ const isNetworkError = (e: unknown) =>
 export function StoreProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [overrides, setOverrides] = useState<Record<string, TaskPatch>>({});
-  const [extraLogged, setExtraLogged] = useState<Record<string, number>>({});
-  const [timer, setTimer] = useState<RunningTimer | null>(null);
+  const [timers, setTimers] = useState<TimerView[]>([]);
+  const [skew, setSkew] = useState(0);
   const [pendingSwitch, setPendingSwitch] = useState<TimerTask | null>(null);
+  const [overrun, setOverrun] = useState<TimerTask | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [pending, startTransition] = useTransition();
   const seq = useRef(0);
@@ -104,9 +130,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     <T extends TaskView>(t: T): T => ({
       ...t,
       ...(overrides[t.id] as Partial<T>),
-      loggedMin: t.loggedMin + (extraLogged[t.id] ?? 0),
     }),
-    [overrides, extraLogged],
+    [overrides],
   );
 
   const clear = useCallback((taskId: string | null, token: number) => {
@@ -230,49 +255,150 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return result;
   }
 
-  const logTime = useCallback((t: RunningTimer) => {
-    const mins = Math.round((Date.now() - t.startedAt) / 60_000);
-    if (mins > 0) setExtraLogged((x) => ({ ...x, [t.task.id]: (x[t.task.id] ?? 0) + mins }));
+  const syncTimers = useCallback(async (heartbeat = true) => {
+    const sent = Date.now();
+    try {
+      const res = await fetch(`/api/timers${heartbeat ? "" : "?heartbeat=0"}`, {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!res.ok) return;
+      const r = (await res.json()) as { timers: TimerView[]; serverNow: string };
+      const got = Date.now();
+      // Server time at the midpoint of the round trip.
+      setSkew(Date.parse(r.serverNow) - (sent + got) / 2);
+      setTimers(r.timers);
+    } catch {
+      // Offline: keep showing what we had; the next sync corrects it.
+    }
   }, []);
 
-  const startTimer = useCallback(
-    (task: TimerTask) => {
-      if (timer && timer.task.id !== task.id) {
-        setPendingSwitch(task);
+  useEffect(() => {
+    const first = window.setTimeout(() => void syncTimers(), 0);
+    const every = window.setInterval(() => void syncTimers(), SYNC_MS);
+    const now = () => void syncTimers();
+    const onVisible = () => document.visibilityState === "visible" && now();
+    const onEvent = (e: Event) => {
+      const d = (e as CustomEvent<{ action?: string; entityType?: string }>).detail;
+      if (d?.action?.startsWith("timer.") || d?.action === "access.revoked") void syncTimers(false);
+    };
+    window.addEventListener("focus", now);
+    window.addEventListener("online", now);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener(TASK_EVENT, onEvent);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(every);
+      window.removeEventListener("focus", now);
+      window.removeEventListener("online", now);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(TASK_EVENT, onEvent);
+    };
+  }, [syncTimers]);
+
+  const timer = useMemo<RunningTimer | null>(() => {
+    const r = timers.find((t) => t.state === "RUNNING" && t.segmentStartedAt);
+    if (!r) return null;
+    return {
+      task: { id: r.taskId, key: r.key, title: r.title },
+      startedAt: Date.parse(r.segmentStartedAt!) - skew,
+      carriedMs: r.loggedMs,
+    };
+  }, [timers, skew]);
+
+  const refresh = useCallback(() => startTransition(() => router.refresh()), [router]);
+
+  const start = useCallback(
+    async (task: TimerTask, confirmSwitch: boolean) => {
+      const r = await startTimerAction(task.id, confirmSwitch).catch(() => null);
+      if (!r) return void toast.error("You’re offline. The timer didn’t start.");
+      if (r.ok) {
+        setTimers(r.timers);
+        setPendingSwitch(null);
+        refresh();
         return;
       }
-      if (!timer) setTimer({ task, startedAt: Date.now(), carriedMs: 0 });
+      if (r.code === "SWITCH_NEEDED") return void setPendingSwitch(task);
+      if (r.code === "CONFLICT") void syncTimers(false);
+      toast.error(r.error);
     },
-    [timer],
+    [refresh, syncTimers],
   );
 
-  const confirmSwitch = useCallback(() => {
-    if (!pendingSwitch) return;
-    if (timer) logTime(timer);
-    setTimer({ task: pendingSwitch, startedAt: Date.now(), carriedMs: 0 });
-    setPendingSwitch(null);
-  }, [pendingSwitch, timer, logTime]);
+  const startTimer = useCallback((task: TimerTask) => start(task, false), [start]);
 
-  const stopTimer = useCallback(() => {
-    if (!timer) return;
-    logTime(timer);
-    setTimer(null);
-    toast("Timer stopped.");
-  }, [timer, logTime]);
+  const confirmSwitch = useCallback(async () => {
+    if (pendingSwitch) await start(pendingSwitch, true);
+  }, [pendingSwitch, start]);
+
+  const pauseTimer = useCallback(
+    async (taskId: string) => {
+      const r = await pauseTimerAction(taskId).catch(() => null);
+      if (!r) return void toast.error("You’re offline. The timer is still running.");
+      if (r.ok) setTimers(r.timers);
+      else {
+        toast.error(r.error);
+        void syncTimers(false);
+      }
+      refresh();
+    },
+    [refresh, syncTimers],
+  );
+
+  const stopTimer = useCallback(
+    async (taskId?: string) => {
+      const target = taskId ?? timer?.task.id;
+      if (!target) return;
+      const view = timers.find((t) => t.taskId === target);
+      const r = await stopTimerAction(target).catch(() => null);
+      if (!r) return void toast.error("You’re offline. The timer is still running.");
+      if (!r.ok) {
+        toast.error(r.error);
+        void syncTimers(false);
+        return;
+      }
+      setTimers(r.timers);
+      refresh();
+      if (r.overrun && view) setOverrun({ id: view.taskId, key: view.key, title: view.title });
+      else toast("Timer stopped.");
+    },
+    [timer, timers, refresh, syncTimers],
+  );
 
   const value = useMemo<Store>(
     () => ({
       timer,
+      timers,
+      skew,
       pendingSwitch,
+      overrun,
+      clearOverrun: () => setOverrun(null),
+      syncTimers,
+      setTimers,
       local,
       mutate,
       pending,
       startTimer,
       confirmSwitch,
       cancelSwitch: () => setPendingSwitch(null),
+      pauseTimer,
       stopTimer,
     }),
-    [timer, pendingSwitch, local, mutate, pending, startTimer, confirmSwitch, stopTimer],
+    [
+      timer,
+      timers,
+      skew,
+      pendingSwitch,
+      overrun,
+      syncTimers,
+      local,
+      mutate,
+      pending,
+      startTimer,
+      confirmSwitch,
+      pauseTimer,
+      stopTimer,
+    ],
   );
 
   return (

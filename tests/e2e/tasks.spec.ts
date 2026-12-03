@@ -8,13 +8,27 @@ test.use({ storageState: stateFor("manager") });
 const uid = () => randomUUID().slice(0, 6);
 const panel = (page: Page) => page.getByRole("article");
 
-async function createTask(page: Page, title: string) {
+async function createTask(page: Page, title: string, opts: { estimate?: string } = {}) {
   await page.goto(`/projects/${fixtures().projects.WEB}`);
   await page.getByRole("button", { name: "New task" }).click();
   const d = page.getByRole("dialog", { name: "New task" });
   await d.getByLabel("Title").fill(title);
   await d.getByRole("button", { name: "Create task" }).click();
-  await expect(panel(page).getByRole("heading", { level: 2, name: title })).toBeVisible();
+  const p = panel(page);
+  await expect(p.getByRole("heading", { level: 2, name: title })).toBeVisible();
+  if (opts.estimate) {
+    // Time is tracked in Product, so work can't start without an estimate (§5.5).
+    await p.getByRole("button", { name: /^Estimate:/ }).click();
+    await p.getByRole("textbox", { name: "Estimate" }).fill(opts.estimate);
+    await p.getByRole("textbox", { name: "Estimate" }).press("Enter");
+    // Saved on the server before going on: it survives a reload.
+    await expect(async () => {
+      await page.reload();
+      await expect(p.getByRole("button", { name: `Estimate: ${opts.estimate}` })).toBeVisible({
+        timeout: 1000,
+      });
+    }).toPass();
+  }
   return new URL(page.url()).searchParams.get("task")!;
 }
 
@@ -45,7 +59,7 @@ test.describe("phase 2: tasks", () => {
   });
 
   test("workflow: reasons for Blocked and reopen; only allowed moves offered", async ({ page }) => {
-    await createTask(page, `Workflow ${uid()}`);
+    await createTask(page, `Workflow ${uid()}`, { estimate: "2h" });
     const p = panel(page);
     await p.getByRole("button", { name: /Status: To do/ }).click();
     await expect(page.getByRole("menu").getByRole("menuitem", { name: "Done" })).toHaveCount(0);
@@ -60,6 +74,7 @@ test.describe("phase 2: tasks", () => {
     await page.getByRole("menu").getByRole("menuitem", { name: "To do" }).click();
     await p.getByRole("button", { name: /Status: To do/ }).click();
     await page.getByRole("menu").getByRole("menuitem", { name: "In progress" }).click();
+    await expect(page.getByText(/moved to In progress/)).toBeVisible();
     await p.getByRole("button", { name: /Status: In progress/ }).click();
     await page.getByRole("menu").getByRole("menuitem", { name: "Done" }).click();
     await p.getByRole("button", { name: /Status: Done/ }).click();
@@ -81,6 +96,13 @@ test.describe("phase 2: tasks", () => {
     await other.getByRole("textbox", { name: "Title" }).fill("Renamed by Abebe");
     await other.getByRole("textbox", { name: "Title" }).press("Enter");
     await expect(other.getByRole("heading", { level: 2, name: "Renamed by Abebe" })).toBeVisible();
+    // Saved on the server (not just shown) before Sara edits her stale copy.
+    await expect(async () => {
+      await other.reload();
+      await expect(other.getByRole("heading", { level: 2, name: "Renamed by Abebe" })).toBeVisible({
+        timeout: 1000,
+      });
+    }).toPass();
 
     // Sara's panel still has the old version.
     await panel(page).getByLabel("Priority").selectOption("LOW");
@@ -95,7 +117,7 @@ test.describe("phase 2: tasks", () => {
 
   test("board: drag a card to an allowed column", async ({ page }) => {
     const title = `Drag ${uid()}`;
-    await createTask(page, title);
+    await createTask(page, title, { estimate: "2h" });
     await page.goto(`/projects/${fixtures().projects.WEB}?view=board`);
     // Drag handlers attach on hydration; a drag before that is a plain link drag.
     await page.locator('[aria-label="Board"][data-ready="true"]').waitFor();

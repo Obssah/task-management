@@ -56,7 +56,7 @@ async function newTask(k: string, wsKey: string, extra: Partial<svc.CreateTaskIn
 beforeAll(async () => {
   orgId = (
     await prisma.organization.create({
-      data: { name: `move-${randomUUID()}`, require2faRestricted: false },
+      data: { name: `move-${randomUUID()}`, require2faRestricted: false, trackingDefault: "OFF" },
     })
   ).id;
   for (const [k, role] of [

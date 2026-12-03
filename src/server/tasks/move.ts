@@ -10,6 +10,7 @@ import { canSeeWorkspace, isUuid, projectWhere, taskWhere } from "../access";
 import { recordEvent } from "../audit";
 import { prisma } from "../db";
 import { revokeAccess } from "../revoke";
+import { stopTimersOnTasks } from "../time/stop";
 import type { CurrentUser } from "../session";
 
 export interface MovePlan {
@@ -336,10 +337,7 @@ export async function moveTaskToProject(
           });
     }
     // Running timers on moved work stop (§3.5).
-    await tx.timeEntry.updateMany({
-      where: { taskId: { in: ids }, endedAt: null },
-      data: { endedAt: new Date() },
-    });
+    await stopTimersOnTasks(tx, ids, new Date());
     for (const userId of losing)
       await revokeAccess(tx, { orgId: task.orgId, actorId: user.id, userId, taskIds: ids });
     // Audited in both workspaces' logs: the source sees it left, the destination sees it arrive.

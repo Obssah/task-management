@@ -55,7 +55,12 @@ async function move(k: string, id: string, to: string, opts: svc.MoveOptions = {
 beforeAll(async () => {
   orgId = (
     await prisma.organization.create({
-      data: { name: `tasks-${randomUUID()}`, require2faRestricted: false },
+      data: {
+        name: `tasks-${randomUUID()}`,
+        require2faRestricted: false,
+        // Workflow tests; time tracking (and its estimate rules) is tested in time.test.ts.
+        trackingDefault: "OFF",
+      },
     })
   ).id;
   for (const [k, role] of [
@@ -243,14 +248,15 @@ describe("workflow §4 against the database", () => {
 
   it("over estimate needs an overrun reason before review or done", async () => {
     const id = await newTask("dev", "main", { estimateMin: 10 });
+    await prisma.task.update({ where: { id }, data: { tracking: "REQUIRED" } });
     await move("dev", id, "In progress");
     await prisma.timeEntry.create({
       data: {
         orgId,
         userId: users.dev!,
         taskId: id,
-        startedAt: new Date(Date.now() - 30 * 60_000),
-        endedAt: new Date(),
+        startedAt: new Date("2026-01-05T10:00:00Z"),
+        endedAt: new Date("2026-01-05T10:30:00Z"),
         source: "MANUAL",
         timezone: "UTC",
       },
@@ -382,8 +388,8 @@ describe("Trash", () => {
         orgId,
         userId: users.dev!,
         taskId: id,
-        startedAt: new Date(Date.now() - 60_000),
-        endedAt: new Date(),
+        startedAt: new Date("2026-01-06T10:00:00Z"),
+        endedAt: new Date("2026-01-06T10:01:00Z"),
         source: "MANUAL",
         timezone: "UTC",
       },

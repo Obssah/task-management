@@ -113,9 +113,13 @@ export async function requestApproval(
     taskKey: string;
   },
 ): Promise<Approval> {
-  const existing = await tx.approval.findFirst({
-    where: { taskId: input.taskId, kind: input.kind, state: "PENDING" },
-  });
+  // One open request per task and kind, except manual time: each entry is its own request.
+  const existing =
+    input.kind === "MANUAL_TIME"
+      ? null
+      : await tx.approval.findFirst({
+          where: { taskId: input.taskId, kind: input.kind, state: "PENDING" },
+        });
   if (existing) {
     return tx.approval.update({
       where: { id: existing.id },
@@ -248,6 +252,12 @@ export async function decideApproval(
       });
       if (claimed.count !== 1) throw new Error("ALREADY_DECIDED");
       if (approve) await apply(tx, a);
+      else if (a.kind === "MANUAL_TIME")
+        // §5.6: a declined manual entry stays on record but never counts.
+        await tx.timeEntry.updateMany({
+          where: { approvalId: a.id, state: "PENDING" },
+          data: { state: "REJECTED" },
+        });
       await recordEvent(tx, {
         orgId: a.orgId,
         workspaceId: a.workspaceId,

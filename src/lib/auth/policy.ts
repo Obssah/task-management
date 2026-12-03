@@ -49,7 +49,9 @@ export type Action =
   | "task.comment"
   | "task.writeManagerComment"
   | "task.viewPrivateManagerComments"
-  | "task.manageFollowUps";
+  | "task.manageFollowUps"
+  | "task.trackTime"
+  | "task.correctTime";
 
 const ADMINS: readonly OrgRole[] = ["SUPER_ADMIN", "ADMIN"];
 
@@ -96,8 +98,16 @@ export function can(actor: Actor, action: Action, resource: Resource): boolean {
       return isManager || adminApplies;
     case "task.comment":
       return (isMember && role !== "VIEWER") || adminApplies;
+    case "task.trackTime":
+      // §5.3: people who work on the task log time on it: members who can edit, or its
+      // assignees. Viewers and Admins who aren't members don't.
+      return (
+        (isMember && role !== "VIEWER") ||
+        (resource.kind === "task" && canSee && resource.assigneeIds.includes(actor.id))
+      );
     case "task.writeManagerComment":
     case "task.manageFollowUps":
+    case "task.correctTime":
       // §1.2 / §7.2 / §7.3: Workspace Managers, Admins with access, and the reporting manager
       // of an assignee, who still needs to see the task (a reporting line grants no content).
       return isManager || adminApplies || (canSee && reportsToActor(actor, resource));

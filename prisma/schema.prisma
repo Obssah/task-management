@@ -101,18 +101,27 @@ enum OutboxStatus {
 }
 
 model Organization {
-  id                   String    @id @default(uuid()) @db.Uuid
+  id                   String       @id @default(uuid()) @db.Uuid
   name                 String
-  timezone             String    @default("UTC")
+  timezone             String       @default("UTC")
   /// §1.4: optional email-domain allow-list for invitations and SSO. Empty = any domain.
-  allowedEmailDomains  String[]  @default([]) @map("allowed_email_domains")
+  allowedEmailDomains  String[]     @default([]) @map("allowed_email_domains")
   /// §1.4: roles that must use 2FA.
-  require2faRoles      OrgRole[] @default([]) @map("require_2fa_roles")
+  require2faRoles      OrgRole[]    @default([]) @map("require_2fa_roles")
   /// §1.4: members of restricted workspaces must use 2FA.
-  require2faRestricted Boolean   @default(true) @map("require_2fa_restricted")
+  require2faRestricted Boolean      @default(true) @map("require_2fa_restricted")
   /// §7.4: pending approvals remind after this many days and escalate after twice as many.
-  approvalReminderDays Int       @default(2) @map("approval_reminder_days")
-  createdAt            DateTime  @default(now()) @map("created_at")
+  approvalReminderDays Int          @default(2) @map("approval_reminder_days")
+  /// §5.1 global default (a default, not a kill switch).
+  trackingDefault      TrackingMode @default(ON) @map("tracking_default")
+  /// §5.4 forgotten timers: idle after N minutes without a heartbeat; "still working?" after
+  /// M minutes of continuous running; hard cap per continuous run.
+  idleMinutes          Int          @default(15) @map("idle_minutes")
+  longRunMinutes       Int          @default(120) @map("long_run_minutes")
+  maxRunMinutes        Int          @default(600) @map("max_run_minutes")
+  /// §5.6 optional weekly timesheet submit and approve flow.
+  timesheetApproval    Boolean      @default(false) @map("timesheet_approval")
+  createdAt            DateTime     @default(now()) @map("created_at")
 
   users       User[]
   workspaces  Workspace[]
@@ -122,21 +131,23 @@ model Organization {
 }
 
 model User {
-  id                 String    @id @default(uuid()) @db.Uuid
-  orgId              String    @map("org_id") @db.Uuid
+  id                 String        @id @default(uuid()) @db.Uuid
+  orgId              String        @map("org_id") @db.Uuid
   email              String
   name               String
-  emailVerified      Boolean   @default(false) @map("email_verified")
+  emailVerified      Boolean       @default(false) @map("email_verified")
   image              String?
-  twoFactorEnabled   Boolean   @default(false) @map("two_factor_enabled")
-  orgRole            OrgRole   @default(MEMBER) @map("org_role")
-  reportingManagerId String?   @map("reporting_manager_id") @db.Uuid
-  timezone           String    @default("UTC")
-  locale             String    @default("en")
-  weekStart          Int       @default(1) @map("week_start")
-  deactivatedAt      DateTime? @map("deactivated_at")
-  createdAt          DateTime  @default(now()) @map("created_at")
-  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at")
+  twoFactorEnabled   Boolean       @default(false) @map("two_factor_enabled")
+  orgRole            OrgRole       @default(MEMBER) @map("org_role")
+  reportingManagerId String?       @map("reporting_manager_id") @db.Uuid
+  timezone           String        @default("UTC")
+  /// §5.1: null = inherit.
+  tracking           TrackingMode? @map("tracking")
+  locale             String        @default("en")
+  weekStart          Int           @default(1) @map("week_start")
+  deactivatedAt      DateTime?     @map("deactivated_at")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @default(now()) @updatedAt @map("updated_at")
 
   org              Organization          @relation(fields: [orgId], references: [id])
   sessions         Session[]
@@ -164,6 +175,11 @@ model Workspace {
   /// §4.3: completion from REVIEW needs approval; moving straight from ACTIVE to DONE is refused.
   reviewRequired  Boolean             @default(false) @map("review_required")
   approverMode    ApproverMode        @default(EITHER) @map("approver_mode")
+  /// §5.1: null = inherit the organisation default.
+  tracking        TrackingMode?       @map("tracking")
+  /// §5.6: manual entries need approval; edits lock after this many days (null = never).
+  manualApproval  Boolean             @default(false) @map("manual_approval")
+  manualLockDays  Int?                @map("manual_lock_days")
   /// §3.2: subtask nesting limit (default 5, admin may raise to 10).
   maxSubtaskDepth Int                 @default(5) @map("max_subtask_depth")
   createdAt       DateTime            @default(now()) @map("created_at")
@@ -255,6 +271,11 @@ model Task {
   dueHasTime            Boolean                  @default(false) @map("due_has_time")
   estimateBaselineMin   Int?                     @map("estimate_baseline_min")
   estimateCurrentMin    Int?                     @map("estimate_current_min")
+  /// §5.1 per-task override (null = inherit); §5.2 lock set by a manager.
+  tracking              TaskTracking?            @map("tracking")
+  estimateLocked        Boolean                  @default(false) @map("estimate_locked")
+  /// Bumped on every estimate change; 80%/100% notices fire once per version (§5.5).
+  estimateVersion       Int                      @default(0) @map("estimate_version")
   cycle                 Int                      @default(1)
   /// §3.2: a subtask that must be finished before its parent can be done (§4.3).
   isRequired            Boolean                  @default(true) @map("is_required")
@@ -329,15 +350,21 @@ model TaskAssignee {
 /// A running timer is a segment with endedAt = null.
 /// One RUNNING timer per user is enforced by a partial unique index (see migration).
 model TimeEntry {
-  id        String          @id @default(uuid()) @db.Uuid
-  orgId     String          @map("org_id") @db.Uuid
-  userId    String          @map("user_id") @db.Uuid
-  taskId    String          @map("task_id") @db.Uuid
-  startedAt DateTime        @map("started_at")
-  endedAt   DateTime?       @map("ended_at")
-  source    TimeEntrySource
-  timezone  String
-  note      String?
+  id          String          @id @default(uuid()) @db.Uuid
+  orgId       String          @map("org_id") @db.Uuid
+  userId      String          @map("user_id") @db.Uuid
+  taskId      String          @map("task_id") @db.Uuid
+  startedAt   DateTime        @map("started_at")
+  endedAt     DateTime?       @map("ended_at")
+  source      TimeEntrySource
+  timezone    String
+  note        String?
+  /// §5.6: manual entries may wait for approval.
+  state       EntryState      @default(APPROVED)
+  approvalId  String?         @map("approval_id") @db.Uuid
+  createdById String?         @map("created_by_id") @db.Uuid
+  deletedAt   DateTime?       @map("deleted_at")
+  updatedAt   DateTime        @default(now()) @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id])
   task Task @relation(fields: [taskId], references: [id])
@@ -996,4 +1023,120 @@ model TaskReminder {
 
   @@id([taskId, kind, dueAt])
   @@map("task_reminders")
+}
+
+enum TrackingMode {
+  ON
+  OFF
+}
+
+enum TaskTracking {
+  REQUIRED
+  NOT_REQUIRED
+}
+
+enum TimerState {
+  RUNNING
+  PAUSED
+}
+
+enum TimerPrompt {
+  LONG_RUN
+  END_OF_DAY
+}
+
+enum AutoPauseReason {
+  IDLE
+  LONG_RUN
+  END_OF_DAY
+  MAX_RUN
+}
+
+enum EntryState {
+  APPROVED
+  PENDING
+  REJECTED
+}
+
+enum TimesheetState {
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+/// §5.3: a person's timer on a task while it is RUNNING or PAUSED. STOPPED removes the row.
+/// The open time segment is the source of truth for durations; this row holds the state and
+/// the forgotten-timer bookkeeping (§5.4).
+model Timer {
+  id              String           @id @default(uuid()) @db.Uuid
+  orgId           String           @map("org_id") @db.Uuid
+  userId          String           @map("user_id") @db.Uuid
+  taskId          String           @map("task_id") @db.Uuid
+  state           TimerState
+  /// Start of the current continuous run (for the long-run prompt and the hard cap).
+  runStartedAt    DateTime?        @map("run_started_at")
+  /// Last explicit activity: start, resume, an answered prompt, or a focused-tab heartbeat.
+  lastConfirmedAt DateTime         @map("last_confirmed_at")
+  promptKind      TimerPrompt?     @map("prompt_kind")
+  promptAt        DateTime?        @map("prompt_at")
+  /// Date (person's local) of the last end-of-day prompt, so it is asked once a day.
+  eodPromptDate   String?          @map("eod_prompt_date")
+  autoPausedAt    DateTime?        @map("auto_paused_at")
+  autoPauseReason AutoPauseReason? @map("auto_pause_reason")
+  /// After an automatic pause: keep or discard the time since lastConfirmedAt (§5.4).
+  reviewPending   Boolean          @default(false) @map("review_pending")
+  /// Last heartbeat from any open tab (§5.4 idle detection; prompts only while the app is open).
+  lastSeenAt      DateTime?        @map("last_seen_at")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([userId, taskId])
+  @@index([state])
+  @@map("timers")
+}
+
+/// §5.2 estimate history: baseline is the first accepted value; every change is kept.
+model EstimateChange {
+  id         String   @id @default(uuid()) @db.Uuid
+  orgId      String   @map("org_id") @db.Uuid
+  taskId     String   @map("task_id") @db.Uuid
+  fromMin    Int?     @map("from_min")
+  toMin      Int?     @map("to_min")
+  actorId    String?  @map("actor_id") @db.Uuid
+  approvalId String?  @map("approval_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([taskId, createdAt])
+  @@map("estimate_changes")
+}
+
+/// §5.6 weekly timesheet. Approved weeks are locked; changes then go through a correction.
+model Timesheet {
+  id          String         @id @default(uuid()) @db.Uuid
+  orgId       String         @map("org_id") @db.Uuid
+  userId      String         @map("user_id") @db.Uuid
+  /// Monday of the week, in the person's timezone.
+  weekStart   String         @map("week_start")
+  state       TimesheetState
+  approverIds String[]       @map("approver_ids") @db.Uuid
+  submittedAt DateTime       @default(now()) @map("submitted_at")
+  decidedById String?        @map("decided_by_id") @db.Uuid
+  decidedAt   DateTime?      @map("decided_at")
+  comment     String?
+  totalMin    Int            @default(0) @map("total_min")
+
+  @@unique([userId, weekStart])
+  @@map("timesheets")
+}
+
+/// Organisation holidays: not working time for projections, prompts and staleness.
+model Holiday {
+  id    String @id @default(uuid()) @db.Uuid
+  orgId String @map("org_id") @db.Uuid
+  /// YYYY-MM-DD
+  date  String
+  name  String
+
+  @@unique([orgId, date])
+  @@map("holidays")
 }

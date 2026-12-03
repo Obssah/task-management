@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import { Clock, Layers, Shield, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { PageHeader, SampleDataNotice } from "@/components/ui/misc";
+import { PageHeader } from "@/components/ui/misc";
 import { initialsOf } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { workspaceWhere } from "@/server/access";
 import { prisma } from "@/server/db";
 import { requireUser } from "@/server/session";
+import { trackingSettings, whoIsTracked } from "@/server/time/tracking";
 import { TrackingSection } from "./admin";
 import { SecuritySection } from "./security-section";
 import { UsersSection, type AdminUserRow } from "./users-section";
@@ -67,12 +68,7 @@ export default async function AdminPage({
             />
           )}
           {section === "security" && isSuper && <SecurityData orgId={user.orgId} />}
-          {section === "tracking" && (
-            <>
-              <SampleDataNotice phase="phase 5" />
-              <TrackingSection />
-            </>
-          )}
+          {section === "tracking" && <TrackingData />}
         </div>
       </div>
     </div>
@@ -185,4 +181,13 @@ async function SecurityData({ orgId }: { orgId: string }) {
       require2faRestricted={org.require2faRestricted}
     />
   );
+}
+
+async function TrackingData() {
+  const user = await requireUser();
+  const settings = await trackingSettings(user);
+  if (!settings) notFound();
+  const first = settings.workspaces[0]?.id;
+  const who = first ? ((await whoIsTracked(user, first)) ?? []) : [];
+  return <TrackingSection settings={settings} initialWho={who} />;
 }

@@ -12,6 +12,8 @@ export interface WorkSchedule {
   endMin: number;
   /** On leave until this instant. */
   awayUntil?: Date | null;
+  /** Organisation holidays, as local dates (YYYY-MM-DD). Not working time. */
+  holidays?: ReadonlySet<string>;
 }
 
 export interface Local {
@@ -62,6 +64,7 @@ function dowOf(date: string): number {
 export function isWorkingTime(at: Date, s: WorkSchedule): boolean {
   if (s.awayUntil && at < s.awayUntil) return false;
   const l = localParts(at, s.timeZone);
+  if (s.holidays?.has(l.date)) return false;
   return s.days.includes(l.dow) && l.minutes >= s.startMin && l.minutes < s.endMin;
 }
 
@@ -73,7 +76,7 @@ export function nextWorkingTime(at: Date, s: WorkSchedule): Date {
   const start = localParts(from, s.timeZone).date;
   for (let i = 0; i < 400; i++) {
     const date = addDays(start, i);
-    if (!s.days.includes(dowOf(date))) continue;
+    if (!s.days.includes(dowOf(date)) || s.holidays?.has(date)) continue;
     const open = atLocal(date, s.startMin, s.timeZone);
     const close = atLocal(date, s.endMin, s.timeZone);
     if (from < open) return open;

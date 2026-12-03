@@ -1,5 +1,55 @@
 # Phase report
 
+## Phase 5: time tracking (complete)
+
+### Built
+
+- **Who is tracked (§5.1)**: organization default, then workspace, then person, then task;
+  each level can override the one above. Admin → Time tracking shows the defaults, each
+  workspace and a "Who is tracked" list that says which level decided for each person. Managers
+  can set a task to required or not required.
+- **Timers (§5.3)** that live on the server: start, pause, resume, stop from the task or the top
+  bar. Starting a second timer asks to switch; two tabs or devices racing end with one timer.
+  Timers stop when a task is done, moved to Trash, or someone loses access or is deactivated.
+- **Forgotten timers (§5.3)**: after the idle limit a "Still working?" popup that can only be
+  answered; no answer pauses the timer at the last moment the person was seen. At the end of the
+  working day the timer pauses and asks the person to keep or discard the time since they were
+  last active. Limits are set in Admin.
+- **Estimates and overrun (§5.4, §5.5)**: estimates required before tracked work starts; 80 %
+  and 100 % alerts to the assignee and managers; overrun reason asked when stopping over the
+  estimate; changes after time is logged go through approval; managers can lock an estimate;
+  full estimate history; projected finish from the assignee's working hours.
+- **Manual entries (§5.6)** by start/end or duration, with overlap checks, a lock after a set
+  number of days, optional manager approval per entry, and corrections by managers with a
+  required reason (audited).
+- **Timesheets (§5.7)**: a week per person with tasks by day, scheduled hours and utilisation,
+  "Restricted work" as hours only, submit for approval, approve or decline with a comment, and
+  CSV or Excel export.
+- The worker runs the forgotten-timer check every minute. The seed has an untracked workspace
+  (Operations), people who opted out and in, a manual-entry lock on Website, holidays, and
+  non-overlapping timer entries for the logged time on each task.
+
+### Exit criteria status
+
+| Criterion                                          | Status                                                                                                                                                                                                            |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Timer state machine, concurrency, time-maths tests | Passing: unit `tests/unit/timer.test.ts`, `time-tracking.test.ts`, `tracking.test.ts`; integration `tests/integration/time.test.ts` (19 tests, including two racing starts and a repeated start against Postgres) |
+
+### Checks
+
+Unit 162, integration 175 (+5 todo), end-to-end 52 (desktop + phone, axe light/dark). JS
+budget: highest route 199.5 KB gzip of 200 KB (a project with a task open). It first measured
+203.7 KB; the fix was to send the task's time summary with the task and load the entries panel
+on request (D41). Lighthouse passes signed in (12 pages, 5 runs each) and signed out. One run
+reported a total-blocking-time warning (median 203.5 ms against a 200 ms warning line, other
+runs 68–321 ms); it is a warning, not a failure, and is worth watching in phase 9. `pnpm audit
+--prod --audit-level high`: no known vulnerabilities.
+
+### Not done in phase 5 (and where it goes)
+
+- Device push for timer alerts needs the VAPID keys (D33); in-app and email work now.
+- Rounding and overtime rules are not in the spec (D42).
+
 ## Phase 4: collaboration (complete)
 
 ### Built

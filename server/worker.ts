@@ -16,6 +16,7 @@ import { createWebPushSender } from "../src/server/notifications/push";
 import { relayOnce } from "../src/server/outbox-relay";
 import { runDueReminders } from "../src/server/reminders";
 import { purgeTrash, runScheduledRecurrences } from "../src/server/tasks/service";
+import { runForgottenTimers } from "../src/server/time/timers";
 
 async function main() {
   const prisma = new PrismaClient();
@@ -92,6 +93,8 @@ async function main() {
       if (job.name === "collaboration") {
         const now = new Date();
         return {
+          // §5.4 forgotten timers and §5.5 estimate thresholds on running time.
+          timers: await runForgottenTimers(now, prisma),
           followUps: await runFollowUps(now, prisma),
           approvals: await runApprovalEscalations(now, prisma),
           reminders: await runDueReminders(now, prisma),

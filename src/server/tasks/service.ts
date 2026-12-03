@@ -13,6 +13,8 @@ import { createsCycle, depthOf } from "@/lib/domain/graph";
 import { nextOccurrence, parseRule } from "@/lib/domain/recurrence";
 import { sanitizeDoc } from "@/lib/domain/rich-text";
 import { localDate } from "@/lib/domain/timer";
+import { stopTimersOnTasks } from "../time/stop";
+import { trackingForTask } from "../time/tracking";
 import { checkTransition } from "@/lib/domain/workflow";
 import { isUuid, taskWhere } from "../access";
 import { cancelApprovals, requestApproval } from "../approvals";
@@ -310,6 +312,8 @@ export interface FieldPatch {
   progressManual?: number | null;
   isRequired?: boolean;
   overrunReason?: string | null;
+  /** §5.2: a Workspace Manager can lock the estimate. */
+  estimateLocked?: boolean;
 }
 
 const PRIORITIES: Priority[] = ["URGENT", "HIGH", "MEDIUM", "LOW"];
@@ -377,21 +381,29 @@ export async function updateTask(
       const est = patch.estimateMin;
       if (est !== null && (!Number.isInteger(est) || est < 1 || est > 100_000))
         refuse("Enter an estimate between 1 minute and about 1,600 hours.", "INVALID");
+      const manager = isManagerOf(user, t.project.workspaceId);
+      if (t.estimateLocked && !manager && est !== t.estimateCurrentMin)
+        refuse("A manager has locked this estimate.", "FORBIDDEN");
       let needsApproval = false;
-      if (
-        t.estimateBaselineMin !== null &&
-        est !== t.estimateCurrentMin &&
-        !isManagerOf(user, t.project.workspaceId)
-      ) {
+      if (t.estimateBaselineMin !== null && est !== t.estimateCurrentMin && !manager) {
         // §5.2 / §7.4: once time is logged, an assignee's change is a request for approval.
-        needsApproval = (await prisma.timeEntry.count({ where: { taskId: t.id } })) > 0;
+        needsApproval =
+          (await prisma.timeEntry.count({
+            where: { taskId: t.id, deletedAt: null, state: { not: "REJECTED" } },
+          })) > 0;
       }
       if (needsApproval) {
         estimateRequest = est;
       } else {
         set("estimateCurrentMin", t.estimateCurrentMin, est);
         if (t.estimateBaselineMin === null && est !== null) data.estimateBaselineMin = est; // first accepted value = baseline
+        if (est !== t.estimateCurrentMin) data.estimateVersion = { increment: 1 };
       }
+    }
+    if (patch.estimateLocked !== undefined) {
+      if (!isManagerOf(user, t.project.workspaceId))
+        refuse("Only workspace managers can lock an estimate.", "FORBIDDEN");
+      set("estimateLocked", t.estimateLocked, !!patch.estimateLocked);
     }
     if (patch.progressManual !== undefined) {
       const p = patch.progressManual;
@@ -428,6 +440,15 @@ export async function updateTask(
     const version = await prisma.$transaction(async (tx) => {
       const v = await commit(tx, user, t, expectedVersion, data, "task.update", changes);
       await askEstimate(tx);
+      if ("estimateCurrentMin" in changes)
+        await recordEstimateChange(
+          tx,
+          t,
+          t.estimateCurrentMin,
+          data.estimateCurrentMin as number | null,
+          user.id,
+          null,
+        );
       return v;
     });
     return { version, ...(estimateRequest !== undefined ? { approvalRequested: true } : {}) };
@@ -542,10 +563,11 @@ export async function moveTask(
         },
       }),
       prisma.timeEntry.findMany({
-        where: { taskId: t.id },
+        where: { taskId: t.id, deletedAt: null, state: { not: "REJECTED" } },
         select: { startedAt: true, endedAt: true },
       }),
     ]);
+    const trackingApplies = await trackingForTask(prisma, t.id);
     const now = Date.now();
     const loggedMin =
       logged.reduce((s, e) => s + ((e.endedAt?.getTime() ?? now) - e.startedAt.getTime()), 0) /
@@ -559,12 +581,13 @@ export async function moveTask(
       previousStatusName: previous?.name ?? null,
       reason: opts.reason ?? null,
       reviewRequired: ws.reviewRequired,
-      // Time-tracking settings arrive in phase 5; until then an estimate is not required.
-      trackingApplies: false,
+      // §5.1: estimates and overrun reasons are required only where tracking applies.
+      trackingApplies,
       hasEstimate: t.estimateCurrentMin !== null,
       openBlockers,
       openRequiredSubtasks,
-      overEstimate: t.estimateCurrentMin !== null && loggedMin > t.estimateCurrentMin,
+      overEstimate:
+        trackingApplies && t.estimateCurrentMin !== null && loggedMin > t.estimateCurrentMin,
       hasOverrunReason: !!t.overrunReason,
       managerOverride,
     });
@@ -626,10 +649,7 @@ export async function moveTask(
         override: managerOverride && (openBlockers > 0 || openRequiredSubtasks > 0),
       });
       if (result.stopTimers) {
-        await tx.timeEntry.updateMany({
-          where: { taskId: t.id, endedAt: null },
-          data: { endedAt: nowDate },
-        });
+        await stopTimersOnTasks(tx, [t.id], nowDate);
       }
       if (to.category === "DONE" && t.recurrenceMode === "COMPLETION") {
         await createNextOccurrence(tx, t.id, user.id);
@@ -997,10 +1017,7 @@ export async function trashTask(
         where: { id: { in: ids }, deletedAt: null },
         data: { deletedAt: now, deletedBatchId: batch, version: { increment: 1 } },
       });
-      await tx.timeEntry.updateMany({
-        where: { taskId: { in: ids }, endedAt: null },
-        data: { endedAt: now },
-      });
+      await stopTimersOnTasks(tx, ids, now);
       await recordEvent(tx, {
         orgId: t.orgId,
         workspaceId: t.project.workspaceId,
@@ -1362,7 +1379,7 @@ export async function runScheduledRecurrences(now = new Date()): Promise<number>
  */
 export async function applyApproval(
   tx: Prisma.TransactionClient,
-  approval: { kind: string; taskId: string | null; payload: unknown },
+  approval: { id?: string; kind: string; taskId: string | null; payload: unknown },
   approver: CurrentUser,
 ): Promise<void> {
   const t = await tx.task.findUnique({
@@ -1407,10 +1424,7 @@ export async function applyApproval(
       to: done.name,
       kind: "APPROVED",
     });
-    await tx.timeEntry.updateMany({
-      where: { taskId: t.id, endedAt: null },
-      data: { endedAt: now },
-    });
+    await stopTimersOnTasks(tx, [t.id], now);
     await cancelFollowUpsForTask(tx, t.id);
     if (t.recurrenceMode === "COMPLETION") await createNextOccurrence(tx, t.id, approver.id);
     return;
@@ -1419,10 +1433,59 @@ export async function applyApproval(
     const to = payload.to;
     if (to !== null && (typeof to !== "number" || !Number.isInteger(to) || to < 1))
       throw new Error("REFUSED:The requested estimate is not valid.");
-    await bump({ estimateCurrentMin: to as number | null }, "task.update", {
-      estimateCurrentMin: { from: t.estimateCurrentMin, to },
+    await bump(
+      {
+        estimateCurrentMin: to as number | null,
+        estimateVersion: { increment: 1 },
+        ...(t.estimateBaselineMin === null && typeof to === "number"
+          ? { estimateBaselineMin: to }
+          : {}),
+      },
+      "task.update",
+      { estimateCurrentMin: { from: t.estimateCurrentMin, to } },
+    );
+    await recordEstimateChange(
+      tx,
+      t,
+      t.estimateCurrentMin,
+      to as number | null,
+      approver.id,
+      approval.id ?? null,
+    );
+    return;
+  }
+  if (approval.kind === "MANUAL_TIME") {
+    const entryId = typeof payload.entryId === "string" ? payload.entryId : "";
+    const done = await tx.timeEntry.updateMany({
+      where: { id: entryId, taskId: t.id, state: "PENDING", deletedAt: null },
+      data: { state: "APPROVED" },
+    });
+    if (done.count !== 1) throw new Error("REFUSED:This time entry was changed or removed.");
+    await recordEvent(tx, {
+      orgId: t.orgId,
+      workspaceId: t.project.workspaceId,
+      actorId: approver.id,
+      action: "time.approve",
+      entityType: "time_entry",
+      entityId: entryId,
+      changes: { taskId: t.id, via: "approval" },
+      source: "WEB",
     });
     return;
   }
   throw new Error("REFUSED:This kind of approval arrives with time tracking.");
+}
+
+/** §5.2: every estimate change is kept, with who made it and the approval if there was one. */
+async function recordEstimateChange(
+  tx: Prisma.TransactionClient,
+  t: { id: string; orgId: string },
+  fromMin: number | null,
+  toMin: number | null,
+  actorId: string,
+  approvalId: string | null,
+) {
+  await tx.estimateChange.create({
+    data: { orgId: t.orgId, taskId: t.id, fromMin, toMin, actorId, approvalId },
+  });
 }

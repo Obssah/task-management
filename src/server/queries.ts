@@ -18,6 +18,8 @@ import {
 import { commentWhere, isUuid, projectWhere, taskWhere, workspaceWhere } from "./access";
 import { prisma } from "./db";
 import type { CurrentUser } from "./session";
+import { projectFinish } from "./time/entries";
+import { trackingForTask } from "./time/tracking";
 
 const taskInclude = {
   status: true,
@@ -25,7 +27,10 @@ const taskInclude = {
     include: { workspace: { select: { id: true, name: true, timezone: true, visibility: true } } },
   },
   assignees: { include: { user: { select: { id: true, name: true } } } },
-  timeEntries: { select: { startedAt: true, endedAt: true } },
+  timeEntries: {
+    where: { deletedAt: null, state: { not: "REJECTED" } },
+    select: { startedAt: true, endedAt: true },
+  },
   subtasks: { where: { deletedAt: null }, select: { status: { select: { category: true } } } },
   checklist: { select: { done: true } },
   labels: { include: { label: { select: { name: true } } } },
@@ -466,6 +471,7 @@ export async function getTaskDetail(
     },
   };
   const tz = ws.timezone;
+  const trackingOn = await trackingForTask(prisma, row.id);
   return {
     ...view,
     descriptionDoc: row.description,
@@ -496,6 +502,10 @@ export async function getTaskDetail(
     reviewRequired: workspace.reviewRequired,
     estimateBaselineMin: row.estimateBaselineMin,
     overrunReason: row.overrunReason,
+    tracking: row.tracking,
+    trackingOn,
+    canTrack: trackingOn && can(user.actor, "task.trackTime", res),
+    projectedFinish: await projectFinish(row, view.loggedMin * 60_000),
     blockedReason: row.blockedReason,
     recurrenceRule: row.recurrenceRule,
     recurrenceMode: row.recurrenceMode,

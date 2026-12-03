@@ -243,3 +243,69 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
   and start firing when time tracking lands in phase 5.
 - Whether Super Admins can read audit entries for restricted workspaces they are not in is
   still an open question from phase 3.
+
+## D35. Timers live on the server
+
+- A running or paused timer is a row in `timers`; the open time entry is the source of truth
+  for elapsed time. The top bar, the task and every other tab or device read the same row, so
+  closing the browser does not lose or double-count time. The database allows one running
+  timer per person (partial unique index); two tabs starting different timers at once end with
+  exactly one running and the other told "Another timer started at the same moment."
+- The browser checks in every 30 s (and on focus, coming back online, and timer events) with a
+  plain GET to `/api/timers`, not a server action. Next.js runs a page's server actions one at
+  a time, so a background read as an action held up the user's own edits. The task's time
+  details use a GET route for the same reason.
+- Each check-in records `last_seen_at`. The forgotten-timer check runs before that is updated,
+  so a laptop that slept for three hours still counts as three idle hours when it wakes.
+
+## D36. Overlapping time is refused by the database
+
+- An exclusion constraint (`time_entries_no_overlap`, btree_gist) stops two live entries of
+  one person overlapping; removed and declined entries don't count. The app checks first to
+  give a readable message ("This overlaps time you already logged (09:00–10:30)."), and the
+  constraint catches the races.
+
+## D37. Starting a timer needs an estimate where tracking is on
+
+- §5.4 requires an estimate before work starts on tracked tasks, so the same rule applies to
+  moving such a task into an active status and to starting its timer. Done and cancelled
+  tasks can't be timed ("Reopen the task…"). Marking a task done, moving it to Trash, losing
+  access or being deactivated stops its timers first (`stopTimersOnTasks`).
+
+## D38. Estimate alerts fire once per estimate
+
+- The 80 % and 100 % alerts are recorded per estimate version, so each fires once; raising
+  the estimate starts a new version and the alerts can fire again. If one entry jumps straight
+  past 100 %, only the 100 % alert is sent. Managers can lock an estimate; only they can then
+  change it.
+
+## D39. Each hand-logged entry is approved on its own
+
+- Where a workspace requires approval for manual time, every entry is its own approval request
+  (other approval types keep one pending request per task). The entry counts only once
+  approved; a declined entry stays visible, struck through, and no longer blocks that time.
+  Managers' own entries need no approval.
+
+## D40. Timesheets
+
+- A week is submitted to the person's reporting manager, or to Admins when they have none. A
+  decline needs a comment. Once submitted, the week's entries are locked until it is declined.
+  Time on tasks in workspaces the viewer can't see shows as one "Restricted work" row with
+  hours only.
+- Excel export is written by a ~100-line XLSX writer (`src/lib/xlsx.ts`, a stored zip of
+  five XML parts) instead of a spreadsheet library, which would add a large dependency for one
+  sheet of plain cells. CSV cells starting with `= + - @` are quoted as text to block formula
+  injection.
+
+## D41. The task's time details load on request
+
+- To keep a project page with a task open under the 200 KB budget, the projected finish and
+  whether tracking is on arrive with the task from the server; "Log time" is in the Time
+  header; the entries, corrections, estimate history, lock and tracking override load when
+  someone presses "Show entries and history". The forgotten-timer and review popups load only
+  when one is due.
+
+## D42. Deferred from phase 5
+
+- Payroll-style rounding and overtime rules are not in the spec and are not built.
+- Timer notifications by device push need the VAPID keys (still open, D33).

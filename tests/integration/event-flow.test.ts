@@ -182,13 +182,14 @@ describe("audited event → outbox → realtime client", () => {
 
     await prisma.timeEntry.create({ data: entry(t1.id) });
     // Two tabs racing: the second open segment for the same user must fail at the database.
+    // (the overlap exclusion constraint or the one-open-segment unique index, whichever fires first)
     await expect(prisma.timeEntry.create({ data: entry(t2.id) })).rejects.toThrow(
-      /Unique constraint/,
+      /Unique constraint|time_entries_no_overlap/,
     );
     // A paused/stopped segment (with an end) does not block a new running one.
     await prisma.timeEntry.updateMany({
       where: { userId: user.id },
-      data: { endedAt: new Date(Date.now() + 1000) },
+      data: { endedAt: new Date() },
     });
     await expect(prisma.timeEntry.create({ data: entry(t2.id) })).resolves.toBeTruthy();
   });

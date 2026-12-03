@@ -46,7 +46,11 @@ test.describe("core flows (signed in as Admin)", () => {
     await expect(page.getByRole("button", { name: /Status: To do/ })).toBeVisible();
   });
 
-  test("starting a second timer asks to switch", async ({ page }) => {
+  test("timers are server-side: switching pauses the first; pause, resume and stop (§5.3)", async ({
+    page,
+  }, testInfo) => {
+    // Timers belong to the person; both projects sign in as the same Admin, so one drives them.
+    test.skip(testInfo.project.name !== "desktop", "one project drives the shared timer");
     const fx = fixtures();
     await page.goto(`/my-tasks?task=${fx.tasks["MOB-22"]}`);
     await page.getByRole("button", { name: "Start timer" }).click();
@@ -57,8 +61,41 @@ test.describe("core flows (signed in as Admin)", () => {
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Switch timer" }).click();
     await expect(page.getByRole("timer")).toContainText("WEB-101");
-    await page.getByRole("button", { name: "Stop timer" }).first().click();
+    // The server owns the timer: it survives a reload.
+    await page.reload();
+    await expect(page.getByRole("timer")).toContainText("WEB-101");
+    await page.getByRole("banner").getByRole("button", { name: "Pause timer" }).click();
+    await expect(page.getByRole("button", { name: "Resume timer on WEB-101" })).toBeVisible();
+    await page.getByRole("banner").getByRole("button", { name: "Stop timer" }).click();
+    // MOB-22 was paused by the switch; stop that one too.
+    await expect(page.getByRole("button", { name: "Resume timer on MOB-22" })).toBeVisible();
+    await page.getByRole("banner").getByRole("button", { name: "Stop timer" }).click();
     await expect(page.getByText("No timer running")).toBeVisible();
+  });
+
+  test("log time by hand, then remove it (§5.6)", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop", "one project writes the shared entries");
+    await page.goto(`/tasks/${fixtures().tasks["WEB-101"]}`);
+    await page.getByRole("button", { name: "Log time" }).click();
+    const dialog = page.getByRole("dialog", { name: "Log time" });
+    await dialog.getByRole("radio", { name: "Duration" }).click();
+    await dialog.getByLabel("Minutes").fill("15");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("Time logged.")).toBeVisible();
+    await page.getByRole("button", { name: "Show entries and history" }).click();
+    const entry = page.getByRole("listitem").filter({ hasText: "Abebe Kebede" }).filter({
+      hasText: "15m",
+    });
+    await expect(entry).toBeVisible();
+    await entry.hover();
+    await entry.getByRole("button", { name: /Remove entry/ }).click();
+    await page
+      .getByRole("dialog", { name: "Remove this entry?" })
+      .getByRole("button", {
+        name: "Remove",
+      })
+      .click();
+    await expect(page.getByText("Entry removed.")).toBeVisible();
   });
 
   test("restricted content is a 404 identical to a missing page, even for an Admin (§2.2)", async ({

@@ -3,6 +3,7 @@
 import type { OrgRole, WorkspaceRole, WorkspaceVisibility } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import * as admin from "@/server/admin";
+import * as tracking from "@/server/time/tracking";
 import { requireUserForAction } from "@/server/session";
 
 const ORG_ROLES: OrgRole[] = ["SUPER_ADMIN", "ADMIN", "MEMBER", "GUEST"];
@@ -112,6 +113,50 @@ export async function updateSecurityAction(input: {
       allowedEmailDomains: (input.allowedEmailDomains ?? []).map(String),
       require2faRoles: (input.require2faRoles ?? []).map((r) => oneOf(r, ORG_ROLES)),
       require2faRestricted: Boolean(input.require2faRestricted),
+    }),
+  );
+}
+
+// ---------------------------------------------------------------- time tracking (§5.1, §5.4)
+
+export async function whoIsTrackedAction(workspaceId: string) {
+  return tracking.whoIsTracked(await requireUserForAction(), String(workspaceId ?? ""));
+}
+
+export async function setTrackingAction(input: {
+  scope: "global" | "workspace" | "user";
+  id?: string;
+  value: string;
+}) {
+  const user = await requireUserForAction();
+  return run(() =>
+    tracking.setTracking(user, {
+      scope: oneOf(input?.scope, ["global", "workspace", "user"] as const),
+      id: input?.id ? String(input.id) : undefined,
+      value: String(input?.value ?? ""),
+    }),
+  );
+}
+
+export async function saveTimeRulesAction(input: {
+  idleMinutes?: number;
+  longRunMinutes?: number;
+  maxRunMinutes?: number;
+  timesheetApproval?: boolean;
+  holidays?: { date: string; name: string }[];
+}) {
+  const user = await requireUserForAction();
+  const n = (v: unknown) => (v === undefined ? undefined : Number(v));
+  return run(() =>
+    tracking.saveTimeRules(user, {
+      idleMinutes: n(input?.idleMinutes),
+      longRunMinutes: n(input?.longRunMinutes),
+      maxRunMinutes: n(input?.maxRunMinutes),
+      timesheetApproval:
+        input?.timesheetApproval === undefined ? undefined : input.timesheetApproval === true,
+      holidays: Array.isArray(input?.holidays)
+        ? input.holidays.map((h) => ({ date: String(h?.date ?? ""), name: String(h?.name ?? "") }))
+        : undefined,
     }),
   );
 }

@@ -49,7 +49,8 @@ export async function setup(
   >,
 ): Promise<Harness> {
   const org = await prisma.organization.create({
-    data: { name: `collab-${randomUUID()}`, require2faRestricted: false },
+    // Collaboration tests; time tracking (and its estimate rules) is tested in time.test.ts.
+    data: { name: `collab-${randomUUID()}`, require2faRestricted: false, trackingDefault: "OFF" },
   });
   const users: Record<string, string> = {};
   for (const [k, p] of Object.entries(people)) {

@@ -87,6 +87,14 @@ export interface TaskDetail extends TaskView {
   reviewRequired: boolean;
   estimateBaselineMin: number | null;
   overrunReason: string | null;
+  /** §5.1 task override; null follows workspace and people. */
+  tracking: "REQUIRED" | "NOT_REQUIRED" | null;
+  /** §5.1 resolved for this task's assignees. */
+  trackingOn: boolean;
+  /** The viewer may track time here (tracking on, member or assignee). */
+  canTrack: boolean;
+  /** §5.5 when the remaining estimate runs out at the assignee's working hours (ISO). */
+  projectedFinish: string | null;
   blockedReason: string | null;
   recurrenceRule: unknown;
   recurrenceMode: "SCHEDULE" | "COMPLETION" | null;

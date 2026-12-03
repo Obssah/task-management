@@ -6,6 +6,7 @@
 import type { Prisma } from "@prisma/client";
 import { recordEvent } from "./audit";
 import { notify } from "./notifications/enqueue";
+import { stopTimersOnTasks } from "./time/stop";
 
 export interface RevokeInput {
   orgId: string;
@@ -98,10 +99,9 @@ export async function revokeAccess(tx: Prisma.TransactionClient, r: RevokeInput)
       url: `/tasks/${t.id}`,
     });
   }
-  const timers = await tx.timeEntry.updateMany({
-    where: { userId: r.userId, endedAt: null, taskId: { in: taskIds } },
-    data: { endedAt: new Date() },
-  });
+  const timersStopped = await stopTimersOnTasks(tx, taskIds, new Date(), { userId: r.userId });
+  // Paused timers there go too: they can't be resumed without access.
+  await tx.timer.deleteMany({ where: { userId: r.userId, taskId: { in: taskIds } } });
 
   // A content-free notice to the person (the realtime gateway also drops their live
   // subscriptions). It names no workspace or task they can no longer see.
@@ -117,7 +117,7 @@ export async function revokeAccess(tx: Prisma.TransactionClient, r: RevokeInput)
       tasks: taskIds.length,
       favorites: favorites.count,
       recents: recents.count,
-      timersStopped: timers.count,
+      timersStopped,
     },
     source: r.actorId ? "WEB" : "SYSTEM",
     notify: [r.userId],

@@ -236,6 +236,7 @@ export async function deactivateUser(actor: CurrentUser, userId: string): Promis
         where: { userId: target.id, endedAt: null },
         data: { endedAt: now },
       });
+      await tx.timer.deleteMany({ where: { userId: target.id } });
       // Open tasks they are accountable for need a new owner.
       const flagged = await tx.task.updateMany({
         where: {
@@ -421,6 +422,14 @@ export async function removeMember(
     const timers = await tx.timeEntry.updateMany({
       where: { userId, endedAt: null, task: inWs },
       data: { endedAt: now },
+    });
+    await tx.timer.deleteMany({
+      where: {
+        userId,
+        taskId: {
+          in: (await tx.task.findMany({ where: inWs, select: { id: true } })).map((t) => t.id),
+        },
+      },
     });
     await audit(
       tx,

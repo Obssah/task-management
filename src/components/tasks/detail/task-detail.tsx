@@ -17,6 +17,7 @@ import {
   Play,
   Plus,
   Repeat,
+  Square,
   Star,
   Tag,
   Trash2,
@@ -26,7 +27,7 @@ import {
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   addChecklistItemAction,
@@ -48,6 +49,7 @@ import {
   updateChecklistItemAction,
   updateTaskAction,
 } from "@/app/actions/tasks";
+import { addManualEntryAction } from "@/app/actions/time";
 import { useStore, type ActionResult } from "@/components/app/store";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
@@ -77,6 +79,13 @@ const Comments = dynamic(() => import("./comments").then((m) => m.Comments), {
 const FollowUps = dynamic(() => import("./follow-ups").then((m) => m.FollowUps), {
   ssr: false,
 });
+const TimePanel = dynamic(() => import("./time-panel").then((m) => m.TimePanel), {
+  ssr: false,
+  loading: () => <div className="min-h-16" aria-busy="true" />,
+});
+const EntryDialog = dynamic(() => import("./time-dialogs").then((m) => m.EntryDialog), {
+  ssr: false,
+});
 const ApprovalBanner = dynamic(() => import("./approvals").then((m) => m.ApprovalBanner), {
   ssr: false,
 });
@@ -92,7 +101,7 @@ export function TaskDetail({
   mode: "panel" | "page";
   closeHref?: string;
 }) {
-  const { local, mutate, timer, startTimer, stopTimer } = useStore();
+  const { local, mutate, timer, timers, startTimer, pauseTimer, stopTimer } = useStore();
   const router = useRouter();
   const task = local(raw);
   const ro = !task.canEdit || task.deleted;
@@ -114,7 +123,12 @@ export function TaskDetail({
     mutate(task.id, {}, run, { label, success });
 
   const running = timer?.task.id === task.id;
-  const canTrack = !ro && ["NOT_STARTED", "ACTIVE", "REVIEW"].includes(task.statusCategory);
+  const paused = !running && timers.some((t) => t.taskId === task.id && t.state === "PAUSED");
+  const liveMs = useLiveExtra(running ? timer!.startedAt : null, task.loggedMin);
+  const canTrack =
+    !ro && task.canTrack && ["NOT_STARTED", "ACTIVE", "REVIEW"].includes(task.statusCategory);
+  const [logOpen, setLogOpen] = useState(false);
+  const [showEntries, setShowEntries] = useState(false);
   const over = task.estimateMin !== null && task.loggedMin > task.estimateMin;
 
   return (
@@ -354,21 +368,58 @@ export function TaskDetail({
                   Time
                 </h3>
                 {running ? (
-                  <Button size="sm" onClick={stopTimer}>
-                    <Pause /> Stop timer
-                  </Button>
+                  <div className="flex gap-1.5">
+                    <Button size="sm" onClick={() => void pauseTimer(task.id)}>
+                      <Pause /> Pause
+                    </Button>
+                    <Button size="sm" onClick={() => void stopTimer(task.id)}>
+                      <Square className="fill-current" /> Stop
+                    </Button>
+                  </div>
                 ) : (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    disabled={!canTrack}
-                    onClick={() => startTimer({ id: task.id, key: task.key, title: task.title })}
-                  >
-                    <Play /> Start timer
-                  </Button>
+                  <div className="flex gap-1.5">
+                    {!ro && task.canTrack && (
+                      <Button size="sm" variant="ghost" onClick={() => setLogOpen(true)}>
+                        <Plus /> Log time
+                      </Button>
+                    )}
+                    {paused && (
+                      <Button size="sm" onClick={() => void stopTimer(task.id)}>
+                        <Square className="fill-current" /> Stop
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={!canTrack}
+                      onClick={() =>
+                        void startTimer({ id: task.id, key: task.key, title: task.title })
+                      }
+                    >
+                      <Play /> {paused ? "Resume" : "Start timer"}
+                    </Button>
+                  </div>
                 )}
               </div>
-              <TimeSummary task={task} />
+              <TimeSummary task={task} extraMs={liveMs} />
+              {!task.trackingOn && (
+                <p className="text-fg-subtle mt-2 text-sm">Time tracking is off for this task.</p>
+              )}
+              {task.projectedFinish && (
+                <p className="text-fg-muted mt-2 text-sm">
+                  At the assignee’s working hours, the remaining estimate runs out{" "}
+                  <span className="text-fg font-medium">
+                    {new Intl.DateTimeFormat(undefined, {
+                      weekday: "long",
+                      day: "numeric",
+                      month: "short",
+                      hour: "numeric",
+                      minute: "2-digit",
+                    }).format(new Date(task.projectedFinish))}
+                  </span>
+                  .
+                </p>
+              )}
               {(over || task.overrunReason) && (
                 <div className="mt-3">
                   <p className="text-fg-subtle mb-1 text-xs">Overrun reason</p>
@@ -389,6 +440,42 @@ export function TaskDetail({
                     />
                   )}
                 </div>
+              )}
+              {showEntries ? (
+                <TimePanel
+                  taskId={task.id}
+                  version={task.version}
+                  isManager={task.isManager}
+                  tracking={task.tracking}
+                  readOnly={ro}
+                  refreshKey={task.loggedMin}
+                />
+              ) : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="mt-2 -ml-2"
+                  onClick={() => setShowEntries(true)}
+                  aria-expanded={false}
+                >
+                  Show entries and history
+                </Button>
+              )}
+              {logOpen && (
+                <EntryDialog
+                  open={logOpen}
+                  onClose={() => setLogOpen(false)}
+                  title="Log time"
+                  submit={async (v) => {
+                    const r = await addManualEntryAction(task.id, v);
+                    if (!r.ok) return r.error;
+                    toast(
+                      r.pending ? "Logged. It counts once a manager approves it." : "Time logged.",
+                    );
+                    router.refresh();
+                    return null;
+                  }}
+                />
               )}
             </section>
 
@@ -1378,4 +1465,22 @@ function TaskMenu({ task }: { task: Detail }) {
       </Modal>
     </>
   );
+}
+
+/**
+ * Time the running timer adds after the page's own figure was computed: the server counts the
+ * open segment up to render time, so only what has run since is added, ticking every 15 s.
+ */
+function useLiveExtra(startedAt: number | null, loggedMin: number) {
+  const [tick, setTick] = useState<{ base: number; now: number; key: string } | null>(null);
+  const key = `${startedAt}:${loggedMin}`;
+  useEffect(() => {
+    if (startedAt === null) return;
+    // The page's figure is as of now; count only what runs from here.
+    const base = Date.now();
+    const id = window.setInterval(() => setTick({ base, now: Date.now(), key }), 15_000);
+    return () => window.clearInterval(id);
+  }, [startedAt, key]);
+  if (startedAt === null || !tick || tick.key !== key) return 0;
+  return Math.max(0, tick.now - Math.max(startedAt, tick.base));
 }

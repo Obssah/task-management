@@ -234,6 +234,11 @@ async function reset() {
   const org = DEMO_ORG_ID;
   // Children first. The audit log is append-only and the demo org writes none during seeding.
   await prisma.timeEntry.deleteMany({ where: { orgId: org } });
+  // Time tracking (phase 5).
+  await prisma.timer.deleteMany({ where: { orgId: org } });
+  await prisma.estimateChange.deleteMany({ where: { orgId: org } });
+  await prisma.timesheet.deleteMany({ where: { orgId: org } });
+  await prisma.holiday.deleteMany({ where: { orgId: org } });
   // Collaboration (phase 4): no foreign keys to users, so cleared by organization.
   await prisma.notification.deleteMany({ where: { orgId: org } });
   await prisma.notificationSettings.deleteMany({ where: { orgId: org } });
@@ -352,6 +357,7 @@ async function main() {
       });
 
       const taskIds: Record<string, string> = {};
+      const cursor: Partial<Record<UserKey, Date>> = {};
       for (const t of TASKS) {
         const p = projectIds[t.project]!;
         const task = await tx.task.create({
@@ -372,21 +378,45 @@ async function main() {
         });
         taskIds[`${t.project}-${t.number}`] = task.id;
         if (t.loggedMin > 0) {
-          const end = new Date("2026-12-01T12:00:00Z");
+          // Back to back per person from Tuesday 1 December, 09:00 Addis Ababa, within
+          // working hours: time entries for one person may never overlap (§5.6).
+          const who = t.assignees[0]!;
+          let start = cursor[who] ?? new Date("2026-12-01T06:00:00Z");
+          if (start.getUTCHours() >= 13) start = new Date(start.getTime() + 16 * 3_600_000);
+          const end = new Date(start.getTime() + t.loggedMin * 60_000);
+          cursor[who] = new Date(end.getTime() + 30 * 60_000);
           await tx.timeEntry.create({
             data: {
               orgId: DEMO_ORG_ID,
-              userId: ids[t.assignees[0]!],
+              userId: ids[who],
               taskId: task.id,
-              startedAt: new Date(end.getTime() - t.loggedMin * 60_000),
+              startedAt: start,
               endedAt: end,
-              source: "MANUAL",
+              source: "TIMER",
               timezone: "Africa/Addis_Ababa",
             },
           });
         }
       }
       await seedCollaboration(tx, ids, taskIds, (k) => projectIds[k]!.workspaceId);
+      // §5.1 precedence example for "Who is tracked": the org default is on, Operations is
+      // off, Hanna has turned it off for herself and Yonas on.
+      await tx.workspace.update({
+        where: { id: projectIds.ONB!.workspaceId },
+        data: { tracking: "OFF" },
+      });
+      await tx.workspace.update({
+        where: { id: projectIds.WEB!.workspaceId },
+        data: { manualLockDays: 14 },
+      });
+      await tx.user.update({ where: { id: ids.hanna }, data: { tracking: "OFF" } });
+      await tx.user.update({ where: { id: ids.yonas }, data: { tracking: "ON" } });
+      await tx.holiday.createMany({
+        data: [
+          { orgId: DEMO_ORG_ID, date: "2027-01-07", name: "Genna" },
+          { orgId: DEMO_ORG_ID, date: "2027-01-19", name: "Timket" },
+        ],
+      });
       for (const [key, p] of Object.entries(projectIds)) {
         const max = Math.max(0, ...TASKS.filter((t) => t.project === key).map((t) => t.number));
         await tx.project.update({ where: { id: p.id }, data: { nextNumber: max + 1 } });
