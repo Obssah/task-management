@@ -49,6 +49,7 @@ describe("deployed services refuse placeholder secrets", () => {
     APP_URL: "https://tasks.example.org",
     REALTIME_SECRET: "q".repeat(20) + "Z7x9w2v8u1t5s3r4",
     BETTER_AUTH_SECRET: "p".repeat(20) + "A1b2C3d4E5f6G7h8",
+    INTEGRATION_SECRET: "k".repeat(20) + "M9n8B7v6C5x4Z3a2",
     DATABASE_URL: "postgresql://db/app",
     REDIS_URL: "redis://redis:6379",
   };
@@ -61,10 +62,19 @@ describe("deployed services refuse placeholder secrets", () => {
       ...good,
       REALTIME_SECRET: "dev-only-change-me",
       BETTER_AUTH_SECRET: undefined,
+      INTEGRATION_SECRET: "dev-only-change-me-integration-secret",
       AUTH_RATE_LIMIT: "off",
     });
-    expect(bad).toHaveLength(3);
-    expect(bad.join(" ")).toMatch(/REALTIME_SECRET.*BETTER_AUTH_SECRET.*AUTH_RATE_LIMIT/);
+    expect(bad).toHaveLength(4);
+    expect(bad.join(" ")).toMatch(
+      /REALTIME_SECRET.*BETTER_AUTH_SECRET.*INTEGRATION_SECRET.*AUTH_RATE_LIMIT/,
+    );
+  });
+  it("the worker needs the integration secret to deliver webhooks; the gateway doesn't", () => {
+    const { INTEGRATION_SECRET: _unused, ...rest } = good;
+    void _unused;
+    expect(envProblems(rest, "worker")).toEqual(["INTEGRATION_SECRET is not set"]);
+    expect(envProblems(rest, "realtime")).toEqual([]);
   });
 });
 

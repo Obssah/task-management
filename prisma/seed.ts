@@ -236,6 +236,13 @@ async function reset() {
   const org = DEMO_ORG_ID;
   // Children first. The audit log is append-only and the demo org writes none during seeding.
   await prisma.timeEntry.deleteMany({ where: { orgId: org } });
+  // Phase 8 integrations (deliveries, runs and idempotency keys cascade).
+  await prisma.importJob.deleteMany({ where: { orgId: org } });
+  await prisma.calendarFeed.deleteMany({ where: { orgId: org } });
+  await prisma.automation.deleteMany({ where: { orgId: org } });
+  await prisma.webhook.deleteMany({ where: { orgId: org } });
+  await prisma.apiToken.deleteMany({ where: { orgId: org } });
+  await prisma.featureFlag.deleteMany({ where: { orgId: org } });
   // Phase 7 reports. Status history is append-only and keyed by task id, so the old rows stay
   // behind, unreachable once their tasks are gone.
   await prisma.kpiTaskFact.deleteMany({ where: { orgId: org } });
@@ -433,6 +440,16 @@ async function main() {
           { orgId: DEMO_ORG_ID, date: "2027-01-07", name: "Genna" },
           { orgId: DEMO_ORG_ID, date: "2027-01-19", name: "Timket" },
         ],
+      });
+      // Phase 8: Release 2 features on for the demo organisation (an environment still has to
+      // offer them through FEATURE_FLAGS).
+      await tx.featureFlag.createMany({
+        data: ["api", "webhooks", "automations", "chat", "calendar", "imports"].map((key) => ({
+          orgId: DEMO_ORG_ID,
+          key,
+          enabled: true,
+          updatedById: ids.abebe,
+        })),
       });
       await seedActivity(tx, ids, taskIds);
       // §9: sixteen weeks of finished work for the dashboard and scorecards.

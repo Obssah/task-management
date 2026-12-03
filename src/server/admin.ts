@@ -218,8 +218,14 @@ export async function deactivateUser(actor: CurrentUser, userId: string): Promis
         if (n <= 1) throw new Error("last super admin");
       }
       await tx.user.update({ where: { id: target.id }, data: { deactivatedAt: now } });
-      // Revoke sessions (API tokens and push subscriptions join this list when they exist).
+      // §1.4: revoke sessions, API tokens, the calendar link and push subscriptions.
       const sessions = await tx.session.deleteMany({ where: { userId: target.id } });
+      await tx.apiToken.updateMany({
+        where: { userId: target.id, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.calendarFeed.deleteMany({ where: { userId: target.id } });
+      await tx.pushSubscription.deleteMany({ where: { userId: target.id } });
       // …and end their live realtime connections now, not when the token expires.
       await recordEvent(tx, {
         orgId: actor.orgId,

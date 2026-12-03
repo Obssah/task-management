@@ -582,3 +582,127 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
   loading every peer's facts (299 ms to about 60 ms at scale).
 - The scale seed closes its days again after adding its data. Before, reports at scale read
   snapshots taken without it, which made the load test far too easy.
+
+## D66. Phase 9 after launch
+
+- The owner decided to build phase 8 (integrations) now and phase 9 after launch. Phase 9's
+  items stay in SPEC.md's build order and are not started; known follow-ups for it are listed
+  in PHASE_REPORT.md (for example, paging My Tasks).
+
+## D67. Feature flags for Release 2
+
+- Three layers, all needed to turn a feature on: the environment offers it (`FEATURE_FLAGS`,
+  a comma list or `*`), an Admin turns it on for the organisation, and a workspace may
+  override that (on, off or follow the organisation). Default off everywhere.
+- API and calendar feed are organisation-wide only; webhooks, automations, chat posts and
+  imports can differ per workspace. Every change is audited (`org.feature`).
+- A flag only switches a feature; it never grants access. Turning one off stops new work at
+  once: API calls answer `api_disabled`, queued deliveries are skipped, rules stop running,
+  calendar links answer 404.
+- Organisation-level rows have no workspace (NULL). Postgres treats NULLs as distinct in a
+  unique index, so the index is `NULLS NOT DISTINCT` (Postgres 15+), added by hand in its
+  own migration because Prisma can't express it; the drift check accepts it.
+
+## D68. Integrations act as a person, minus Restricted workspaces
+
+- Every integration acts with one person's access at the moment it runs: a token's owner, a
+  webhook's creator, a rule's owner, a calendar link's owner, an import's requester. Nothing
+  is checked once and cached.
+- On top of that, an integration never reaches a Restricted workspace unless the Super Admin
+  has opened that workspace to that kind of integration (API, webhooks, automations, chat,
+  calendar), even for its members (§2.2). This is `Actor.excludedWorkspaceIds`, applied in
+  `can()` and `workspaceWhere()`, so every existing query and service enforces it.
+- Imports are not in that list: an import is the person creating tasks by hand in bulk, through
+  the same service, so it follows their normal access.
+- Deactivating a person revokes their tokens and deletes their calendar link; their webhooks
+  and rules stop sending (deliveries skipped, runs failed with the reason shown).
+
+## D69. REST API v1
+
+- Personal tokens (`tm_` + 256 random bits) are shown once and stored as SHA-256 (fast hashing
+  is safe for random secrets). Scopes: read; read and write. Expiry 7, 30, 90, 365 days or
+  none; at most 20 per person; guests can't have them.
+- Anything invisible to the owner is 404 with the same body as missing, malformed ids too.
+  A visible task the owner can't change is 403. Unknown body fields are refused (422) so a
+  typo never silently does nothing.
+- Writes take an `Idempotency-Key`: the first response is stored for 24 hours and replayed;
+  the same key with a different body is 422, and a key still in flight is 409.
+- 600 requests a minute per token (Redis, fail-open like the other limits).
+- Every handler goes through the same task and comment services as the app, under a run
+  context that audits the change with source API and the token id.
+- The OpenAPI 3.1 document is generated in code and served at `/api/v1/openapi.json`; the
+  `/developers` page is rendered from the same document, so the two can't disagree.
+
+## D70. Public event names
+
+- Webhooks, chat posts and rules use a small public vocabulary (`task.created`,
+  `task.status_changed`, `comment.created`, …), mapped from internal audit actions, so the
+  audit log can change without breaking anyone's integration.
+- `recordEvent` writes an `integration` outbox row in the same transaction as the audit
+  entry, with the change's source and automation depth. The worker's relay hands those rows
+  to the webhook fan-out and the rule engine; the outbox's retry and claim logic applies.
+
+## D71. Webhooks, Slack and Teams
+
+- Slack and Teams use incoming-webhook URLs that a workspace manager pastes in, not OAuth
+  apps: no app review, no client secrets to hold, and the same delivery path as webhooks. A
+  Slack or Teams app with sign-in can come later without changing the event stream.
+- URLs and signing secrets are encrypted at rest (AES-256-GCM, key derived from
+  `INTEGRATION_SECRET`), because a Slack URL is itself a credential. The audit log stores the
+  host only. A deployed web or worker refuses to start without the secret.
+- Webhook requests are signed: `X-Webhook-Signature: v1=<hex HMAC-SHA256 of
+"<timestamp>.<body>">`, with `X-Webhook-Id` (the same on every retry, for de-duplication)
+  and `X-Webhook-Timestamp`.
+- Outgoing requests: HTTPS only, no credentials in the URL, no redirects, 10-second timeout,
+  and never to a private, loopback, link-local or reserved address. The address check runs in
+  the socket's own DNS lookup, so DNS rebinding after the URL was saved is still refused.
+- Each delivery is built at send time from what the creator can see then: an invisible task,
+  a private manager comment, or a deactivated creator means the delivery is skipped with the
+  reason recorded. Retries back off from 1 minute to 12 hours (8 attempts, about a day); a
+  hook failing for three days is turned off and the manager sees why.
+
+## D72. Automations
+
+- "When <event>, if <all conditions>, then <up to five actions>". Actions go through the
+  normal task services as the rule's owner. Editing a rule makes the editor its owner (the
+  editor is told before saving), so a rule never keeps acting for someone who has stopped
+  maintaining it. If the owner can no longer manage the workspace, the rule doesn't run.
+- Rules may only point at statuses, projects and people in their own workspace.
+- Loops: a change made by a rule carries depth + 1; at depth 3 runs are recorded as "stopped
+  a loop" instead of acting. Each rule runs at most 60 times a minute. Each (rule, event) pair
+  runs once, even if the relay delivers an event twice.
+- Each rule is evaluated against the task as it is when the rule runs, so two rules can both
+  act on one event. Depth still bounds the chain; the integration test pins this.
+
+## D73. Calendar feed instead of calendar sync
+
+- A personal ICS subscription link (Google Calendar "From URL", Outlook "Subscribe from web",
+  Apple Calendar) shows the person's assigned tasks with due dates, from 30 days ago onward.
+  It needs no OAuth client, no stored Google or Microsoft tokens, and works with every
+  calendar. Two-way sync is not in the spec; this covers "see my deadlines in my calendar".
+- Calendar apps can't send headers, so the link is the credential: 256 random bits, stored
+  as SHA-256, shown once, replaceable and removable, gone on deactivation, `no-referrer` and
+  `noindex`. The settings screen says plainly that anyone with the link sees the titles.
+
+## D74. Imports
+
+- The browser reads the file (CSV, Notion's CSV export, Trello's JSON export) with the same
+  pure module the tests use, shows the column, status and people mapping and a preview, and
+  sends only the resulting rows. The server re-checks every value: statuses and people must
+  belong to the workspace (others are dropped), lengths are capped, at most 2,000 rows.
+- The worker creates the tasks as the requester through the normal service, so rules about
+  who may create what still apply. Each task is audited (with the import id), but the import
+  runs "quiet": no per-row notifications and no webhook or rule events, so 500 rows don't
+  flood inboxes or Slack. The requester gets one "Import finished" notification.
+- New tasks must start in a not-started or active status, so a row mapped to Done is created
+  and then moved through the workflow; if the workflow doesn't allow that move, the task is
+  kept in its starting status and the row gets a note.
+- Each row's outcome is saved before the next starts, and a job whose worker died resumes
+  after five minutes where it stopped. The rows are deleted from the job when it finishes.
+- Slash dates (3/12/2026) are refused rather than guessed; ISO dates and Notion's long dates
+  are read.
+
+## D75. Bulk work is quiet
+
+- The run context gained `quiet`: still audited, still live on open boards, but `notify()`
+  and the integration event are skipped. Only imports use it.

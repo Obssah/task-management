@@ -14,6 +14,10 @@ export const LIMITS = {
   search: 120,
   /** Push subscription changes. */
   push: 20,
+  /** REST API requests per token (§10). */
+  api: 600,
+  /** Automation runs per rule (§10: rate-limited). */
+  automation: 60,
 } as const;
 export type LimitName = keyof typeof LIMITS;
 

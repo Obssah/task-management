@@ -39,6 +39,11 @@ const paths = [
   "/dashboard",
   "/scorecard",
   "/admin",
+  // Release 2 (phase 8): the heaviest client screens are the import wizard and the rule editor.
+  "/settings/developer",
+  `/projects/${web.id}/import`,
+  `/workspaces/${web.workspaceId}/settings/integrations`,
+  "/developers",
 ];
 mkdirSync(".lighthouseci", { recursive: true });
 writeFileSync(

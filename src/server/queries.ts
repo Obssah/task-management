@@ -687,3 +687,66 @@ export async function workflowsFor(
   const entries = await Promise.all(ids.map(async (id) => [id, await getWorkflow(id)] as const));
   return Object.fromEntries(entries);
 }
+
+/**
+ * A page of tasks for the REST API (§10), newest change first, with the same access filter as
+ * every screen. The cursor is the last row's (updatedAt, id).
+ */
+export async function listTasksPage(
+  user: CurrentUser,
+  f: {
+    workspaceId?: string;
+    projectId?: string;
+    assigneeId?: string;
+    statusCategory?: StatusCategory;
+    updatedSince?: Date;
+    cursor?: { at: Date; id: string };
+    limit: number;
+  },
+): Promise<{
+  tasks: (TaskView & {
+    createdAt: string;
+    updatedAt: string;
+    completedAt: string | null;
+    dueAt: string | null;
+  })[];
+  next: { at: Date; id: string } | null;
+}> {
+  const where: Prisma.TaskWhereInput = {
+    AND: [
+      taskWhere(user.actor),
+      { archivedAt: null },
+      f.projectId ? { projectId: f.projectId } : {},
+      f.workspaceId ? { project: { workspaceId: f.workspaceId } } : {},
+      f.assigneeId ? { assignees: { some: { userId: f.assigneeId } } } : {},
+      f.statusCategory ? { status: { category: f.statusCategory } } : {},
+      f.updatedSince ? { updatedAt: { gte: f.updatedSince } } : {},
+      f.cursor
+        ? {
+            OR: [
+              { updatedAt: { lt: f.cursor.at } },
+              { updatedAt: f.cursor.at, id: { lt: f.cursor.id } },
+            ],
+          }
+        : {},
+    ],
+  };
+  const rows = await prisma.task.findMany({
+    where,
+    include: taskInclude,
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: f.limit + 1,
+  });
+  const page = rows.slice(0, f.limit);
+  const last = page.at(-1);
+  return {
+    tasks: page.map((t) => ({
+      ...toView(t),
+      createdAt: t.createdAt.toISOString(),
+      updatedAt: t.updatedAt.toISOString(),
+      completedAt: t.completedAt?.toISOString() ?? null,
+      dueAt: t.dueAt?.toISOString() ?? null,
+    })),
+    next: rows.length > f.limit && last ? { at: last.updatedAt, id: last.id } : null,
+  };
+}

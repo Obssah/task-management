@@ -45,6 +45,11 @@ const signedIn = () => {
     "/settings/my-data",
     "/settings/security",
     "/settings/notifications",
+    "/settings/developer",
+    "/developers",
+    "/admin?section=integrations",
+    `/workspaces/${fx.workspaces.Product}/settings/integrations`,
+    `/projects/${fx.projects.WEB}/import`,
     `/tasks/${fx.tasks["WEB-101"]}`,
     "/gallery",
   ];

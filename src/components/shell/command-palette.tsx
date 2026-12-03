@@ -30,6 +30,8 @@ const PAGES: [string, string][] = [
   ["Notification settings", "/settings/notifications"],
   ["Security settings", "/settings/security"],
   ["My data", "/settings/my-data"],
+  ["Developer settings and API tokens", "/settings/developer"],
+  ["API documentation", "/developers"],
   ["Admin settings", "/admin"],
   ["Component gallery", "/gallery"],
   ["Keyboard shortcuts", "#shortcuts"],

@@ -124,6 +124,13 @@ export const TRIGGERS = {
     email: true,
     canBeMandatory: false,
   },
+  import_finished: {
+    label: "Import finished",
+    priority: "LOW",
+    push: true,
+    email: false,
+    canBeMandatory: false,
+  },
 } as const satisfies Record<string, TriggerDef>;
 
 export type TriggerKind = keyof typeof TRIGGERS;

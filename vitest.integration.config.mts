@@ -8,6 +8,6 @@ export default defineConfig({
     testTimeout: 20_000,
     fileParallelism: false,
     // Tests change data and read reports straight back; kpi.test.ts turns the cache on itself.
-    env: { KPI_CACHE_SECONDS: "0" },
+    env: { KPI_CACHE_SECONDS: "0", FEATURE_FLAGS: "*" },
   },
 });

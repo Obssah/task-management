@@ -76,20 +76,22 @@ docker compose --profile app up --build
 
 ## Environment variables
 
-| Name                                                                    | Used by       | Notes                                                  |
-| ----------------------------------------------------------------------- | ------------- | ------------------------------------------------------ |
-| `DATABASE_URL`                                                          | web, worker   | PostgreSQL connection string                           |
-| `REDIS_URL`                                                             | all           |                                                        |
-| `REALTIME_SECRET`                                                       | web, realtime | Signs realtime connection tokens. Secret.              |
-| `BETTER_AUTH_SECRET`                                                    | web           | Signs session cookies. 32+ random bytes. Secret.       |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                              | web           | Optional Google sign-in                                |
-| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID` | web           | Optional Microsoft sign-in                             |
-| `AUTH_RATE_LIMIT`                                                       | web           | `off` only for the end-to-end suite                    |
-| `KPI_CACHE_SECONDS`                                                     | web, worker   | Dashboard cache in Redis, default 60; `0` turns it off |
-| `APP_URL`                                                               | web, realtime | Public URL: auth, invitation links, allowed origin     |
-| `REALTIME_PORT`                                                         | realtime      | Default 3001                                           |
-| `NEXT_PUBLIC_REALTIME_URL`                                              | web (browser) | Where browsers connect for realtime                    |
-| `WORKER_HEALTH_PORT`                                                    | worker        | Default 3002                                           |
+| Name                                                                    | Used by       | Notes                                                              |
+| ----------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------ |
+| `DATABASE_URL`                                                          | web, worker   | PostgreSQL connection string                                       |
+| `REDIS_URL`                                                             | all           |                                                                    |
+| `REALTIME_SECRET`                                                       | web, realtime | Signs realtime connection tokens. Secret.                          |
+| `BETTER_AUTH_SECRET`                                                    | web           | Signs session cookies. 32+ random bytes. Secret.                   |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                              | web           | Optional Google sign-in                                            |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID` | web           | Optional Microsoft sign-in                                         |
+| `AUTH_RATE_LIMIT`                                                       | web           | `off` only for the end-to-end suite                                |
+| `KPI_CACHE_SECONDS`                                                     | web, worker   | Dashboard cache in Redis, default 60; `0` turns it off             |
+| `INTEGRATION_SECRET`                                                    | web, worker   | Encrypts webhook and chat URLs at rest. 32+ bytes. Secret.         |
+| `FEATURE_FLAGS`                                                         | web, worker   | Release 2 features offered: comma list or `*`; Admins turn each on |
+| `APP_URL`                                                               | web, realtime | Public URL: auth, invitation links, allowed origin                 |
+| `REALTIME_PORT`                                                         | realtime      | Default 3001                                                       |
+| `NEXT_PUBLIC_REALTIME_URL`                                              | web (browser) | Where browsers connect for realtime                                |
+| `WORKER_HEALTH_PORT`                                                    | worker        | Default 3002                                                       |
 
 Secrets come from the environment only. Never commit `.env`.
 
@@ -124,6 +126,20 @@ PERF_BASE_URL=http://localhost:3200 node scripts/perf-prep.mjs && node scripts/c
 ```bash
 pnpm exec lhci autorun && LHCI_SET=public pnpm exec lhci autorun
 ```
+
+## Integrations (Release 2, behind feature flags)
+
+All off until the server offers them (`FEATURE_FLAGS`) and an Admin turns them on in
+Admin → Integrations; workspaces can differ. Each acts with one person's access at the time
+it runs, and never reaches a Restricted workspace the Super Admin hasn't opened to it.
+
+- **REST API**: personal tokens in Settings → Developer; reference at `/developers`, OpenAPI at
+  `/api/v1/openapi.json`.
+- **Webhooks, Slack and Teams**: workspace settings → Integrations and automations. Signed,
+  retried for about a day, delivered by the worker.
+- **Automations**: rules in the same place; chains stop at three steps.
+- **Calendar feed**: a private ICS link in Settings → Developer.
+- **Imports**: CSV, Notion CSV and Trello JSON from a project's Import button.
 
 ## CI/CD
 

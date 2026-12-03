@@ -1,6 +1,7 @@
 "use client";
 
-import { Plus, X } from "lucide-react";
+import { Plug, Plus, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "@/lib/toast";
@@ -69,7 +70,17 @@ export function WorkspaceSettings({
 
   return (
     <div>
-      <PageHeader title={`${workspace.name} settings`} />
+      <PageHeader
+        title={`${workspace.name} settings`}
+        actions={
+          <Link
+            href={`/workspaces/${workspace.id}/settings/integrations`}
+            className="text-fg-muted hover:text-fg inline-flex items-center gap-1.5 text-sm"
+          >
+            <Plug className="size-4" aria-hidden /> Integrations and automations
+          </Link>
+        }
+      />
       <div className="max-w-5xl space-y-10 px-4 py-6 sm:px-6">
         <section aria-labelledby="flow-h" className="space-y-3">
           <h2 id="flow-h" className="text-base font-semibold">

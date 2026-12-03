@@ -17,6 +17,7 @@
  */
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 
 const base = process.env.LOAD_BASE_URL ?? "http://localhost:3200";
@@ -84,17 +85,46 @@ const sample = await db.task.findMany({
   select: { id: true, version: true, projectId: true },
 });
 const memberId = (await db.user.findFirstOrThrow({ where: { email: "member@demo.test" } })).id;
+// A personal API token for the REST targets (§10), stored the way the token service stores it
+// (SHA-256 only) and revoked when the run ends. Needs the api flag (FEATURE_FLAGS + the seed).
+const adminId = (await db.user.findFirstOrThrow({ where: { email: "admin@demo.test" } })).id;
+const apiToken = `tm_${randomBytes(32).toString("base64url")}`;
+const apiRow = await db.apiToken.create({
+  data: {
+    orgId: DEMO,
+    userId: adminId,
+    name: "Load test",
+    prefix: apiToken.slice(0, 11),
+    hash: createHash("sha256").update(apiToken).digest("hex"),
+    scopes: ["read", "write"],
+    expiresAt: new Date(Date.now() + 86_400_000),
+  },
+});
 const counts = {
   people: await db.user.count({ where: { orgId: DEMO } }),
   tasks: await db.task.count({ where: { project: { orgId: DEMO } } }),
 };
-await db.$disconnect();
 
 // --- request helpers ---------------------------------------------------------------------------
 async function get(path, cookie) {
   const res = await fetch(base + path, { headers: { cookie }, redirect: "manual" });
   await res.arrayBuffer();
   if (res.status !== 200) throw new Error(`GET ${path} → ${res.status}`);
+}
+async function api(method, path, body) {
+  const res = await fetch(`${base}/api/v1/${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${apiToken}`,
+      ...(body
+        ? { "content-type": "application/json", "idempotency-key": randomBytes(12).toString("hex") }
+        : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  await res.arrayBuffer();
+  if (res.status !== (method === "POST" ? 201 : 200))
+    throw new Error(`${method} /api/v1/${path} → ${res.status}`);
 }
 async function action(page, id, args, cookie) {
   const res = await fetch(base + page, {
@@ -157,6 +187,12 @@ const targets = [
     name: "Search (action)",
     run: () => action(projectPage, ACT.searchTasksAction, ["invoice batch"], admin),
   },
+  {
+    kind: "read",
+    name: "API: list tasks (GET)",
+    run: () => api("GET", `tasks?projectId=${p1.id}&limit=50`),
+  },
+  { kind: "read", name: "API: task (GET)", run: () => api("GET", `tasks/${nextTask().id}`) },
   // Writes: each request changes a different task, as people do.
   {
     kind: "write",
@@ -181,6 +217,11 @@ const targets = [
         admin,
       );
     },
+  },
+  {
+    kind: "write",
+    name: "API: create task (POST)",
+    run: () => api("POST", "tasks", { projectId: p1.id, title: `API load test ${Date.now()}` }),
   },
   {
     kind: "write",
@@ -251,6 +292,8 @@ for (const t of targets) {
       )} ms  (budget ${BUDGET[t.kind]} ms)${errs.length ? `  ${errs.length} errors: ${errs[0]}` : ""}`,
   );
 }
+await db.apiToken.update({ where: { id: apiRow.id }, data: { revokedAt: new Date() } });
+await db.$disconnect();
 mkdirSync(".lighthouseci", { recursive: true });
 writeFileSync(
   ".lighthouseci/load.json",

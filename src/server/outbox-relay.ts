@@ -49,6 +49,8 @@ export async function allowedRecipients(
 export interface RelayDeps {
   /** Needed for "notify" rows; without it they are left pending (tests of realtime only). */
   deliver?: (orgId: string, payload: unknown) => Promise<unknown>;
+  /** Needed for "integration" rows (webhooks, chat, automations; §10); left pending without. */
+  integrate?: (orgId: string, payload: unknown) => Promise<unknown>;
 }
 
 const MAX_ATTEMPTS = 5;
@@ -67,7 +69,11 @@ export async function relayOnce(
   deps: RelayDeps = {},
 ): Promise<number> {
   const staleBefore = new Date(Date.now() - CLAIM_TIMEOUT_MS);
-  const topics = deps.deliver ? ["realtime", "notify"] : ["realtime"];
+  const topics = [
+    "realtime",
+    ...(deps.deliver ? ["notify"] : []),
+    ...(deps.integrate ? ["integration"] : []),
+  ];
   const rows = await prisma.$transaction(async (tx) => {
     const found = await tx.$queryRaw<(OutboxRow & { org_id: string; topic: string })[]>`
       SELECT id, org_id, topic, payload FROM outbox
@@ -89,6 +95,8 @@ export async function relayOnce(
     try {
       if (row.topic === "notify") {
         await deps.deliver!(row.org_id, row.payload);
+      } else if (row.topic === "integration") {
+        await deps.integrate!(row.org_id, row.payload);
       } else {
         const payload = row.payload as RealtimePayload;
         const recipients = await allowedRecipients(prisma, payload);

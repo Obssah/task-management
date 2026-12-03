@@ -1,6 +1,15 @@
 "use client";
 
-import { CalendarDays, FolderOpen, GanttChart, Kanban, List, Plus, Table2 } from "lucide-react";
+import {
+  CalendarDays,
+  FolderOpen,
+  GanttChart,
+  Kanban,
+  List,
+  Plus,
+  Table2,
+  Upload,
+} from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -47,6 +56,7 @@ export function ProjectView({
   selected,
   today,
   canCreate,
+  canImport = false,
   canEdit,
   isManager,
   workflow,
@@ -66,6 +76,8 @@ export function ProjectView({
   selected: Detail | null;
   today: string;
   canCreate: boolean;
+  /** Imports are on for this workspace and the person can create tasks (§10). */
+  canImport?: boolean;
   canEdit: boolean;
   isManager: boolean;
   workflow: Workflow;
@@ -134,14 +146,24 @@ export function ProjectView({
             }
             actions={
               canCreate ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => setCreating(true)}
-                  aria-keyshortcuts="c"
-                >
-                  <Plus /> New task
-                </Button>
+                <>
+                  {canImport && (
+                    <Link
+                      href={`/projects/${projectId}/import`}
+                      className="text-fg-muted hover:bg-bg-hover hover:text-fg inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm"
+                    >
+                      <Upload className="size-4" aria-hidden /> Import
+                    </Link>
+                  )}
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setCreating(true)}
+                    aria-keyshortcuts="c"
+                  >
+                    <Plus /> New task
+                  </Button>
+                </>
               ) : undefined
             }
           />

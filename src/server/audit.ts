@@ -1,5 +1,7 @@
 import type { AuditSource, Prisma } from "@prisma/client";
+import { eventFor } from "@/lib/domain/integration-events";
 import { countsAsUpdate, touchTaskActivity } from "./activity-write";
+import { runContext } from "./run-context";
 
 export interface AuditEvent {
   orgId: string;
@@ -27,7 +29,23 @@ export interface AuditEvent {
  * Write the audit entry and the outbox row in the caller's transaction (SPEC.md §6.3, §8.1),
  * so an event is never published without being audited, or audited without being published.
  */
-export async function recordEvent(tx: Prisma.TransactionClient, e: AuditEvent) {
+export async function recordEvent(tx: Prisma.TransactionClient, ev: AuditEvent) {
+  // Changes made through the API or by an automation say so, whatever the service passed.
+  const ctx = runContext();
+  const e: AuditEvent = ctx
+    ? {
+        ...ev,
+        source: ev.source === "WEB" ? ctx.source : ev.source,
+        changes: ctx.via
+          ? ({
+              ...(ev.changes && typeof ev.changes === "object" && !Array.isArray(ev.changes)
+                ? ev.changes
+                : {}),
+              via: ctx.via,
+            } as Prisma.InputJsonValue)
+          : ev.changes,
+      }
+    : ev;
   const audit = await tx.auditLog.create({
     data: {
       orgId: e.orgId,
@@ -56,6 +74,42 @@ export async function recordEvent(tx: Prisma.TransactionClient, e: AuditEvent) {
         changes: e.changes ?? null,
         at: audit.createdAt,
       });
+  }
+  // §10: task events also go to webhooks, chat integrations and automations (the worker
+  // checks flags and access when it handles them).
+  const event = eventFor(e.action);
+  const c = e.changes as { taskId?: unknown } | undefined;
+  const taskId =
+    e.entityType === "task" ? e.entityId : typeof c?.taskId === "string" ? c.taskId : null;
+  const workspaceId =
+    e.workspaceId ??
+    (event && taskId
+      ? (
+          await tx.task.findUnique({
+            where: { id: taskId },
+            select: { project: { select: { workspaceId: true } } },
+          })
+        )?.project.workspaceId
+      : null);
+  if (event && workspaceId && !ctx?.quiet) {
+    await tx.outbox.create({
+      data: {
+        orgId: e.orgId,
+        topic: "integration",
+        payload: {
+          auditId: audit.id,
+          event,
+          entityType: e.entityType,
+          entityId: e.entityId,
+          taskId,
+          workspaceId,
+          actorId: e.actorId ?? null,
+          source: e.source,
+          depth: ctx?.depth ?? 0,
+          at: audit.createdAt.toISOString(),
+        },
+      },
+    });
   }
   // Events nobody needs to hear about in realtime (logins, settings) are audited only.
   if (!e.notify || e.notify.length === 0) return audit;

@@ -21,6 +21,8 @@ env:
   REDIS_URL: redis://localhost:6379
   REALTIME_SECRET: ci-only-secret
   BETTER_AUTH_SECRET: ci-only-auth-secret-not-for-production
+  INTEGRATION_SECRET: ci-only-integration-secret
+  FEATURE_FLAGS: "*"
   NEXT_TELEMETRY_DISABLED: 1
 
 jobs:

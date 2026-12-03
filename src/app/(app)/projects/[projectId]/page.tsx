@@ -4,6 +4,7 @@ import { ProjectView, type Layout } from "@/components/tasks/project-view";
 import { can } from "@/lib/auth/policy";
 import { localDate } from "@/lib/domain/timer";
 import { prisma } from "@/server/db";
+import { isEnabled } from "@/server/flags";
 import {
   getProject,
   getTaskDetail,
@@ -77,7 +78,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     5000,
     Math.max(PROJECT_PAGE, Math.round(Number(one(sp.limit)) / PROJECT_PAGE) * PROJECT_PAGE || 0),
   );
-  const [tasks, counts, workflow, members, labels, views, selected] = await Promise.all([
+  const [tasks, counts, workflow, members, labels, views, selected, importsOn] = await Promise.all([
     listProjectTasks(
       user,
       projectId,
@@ -96,6 +97,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     }),
     listViews(user, projectId),
     taskId ? getTaskDetail(user, taskId) : Promise.resolve(null),
+    isEnabled(user.orgId, "imports", ws.id),
   ]);
   if (selected) await recordVisit(user, selected.id);
 
@@ -112,6 +114,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
       selected={selected && selected.projectId === projectId ? selected : null}
       today={localDate(new Date(), user.timezone)}
       canCreate={can(user.actor, "task.create", resource)}
+      canImport={importsOn && can(user.actor, "task.create", resource)}
       canEdit={can(user.actor, "task.edit", resource)}
       isManager={
         user.actor.memberships.get(ws.id) === "MANAGER" ||

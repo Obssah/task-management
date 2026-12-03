@@ -6,6 +6,7 @@ import * as admin from "@/server/admin";
 import { listAuditLog } from "@/server/audit-log";
 import * as privacy from "@/server/privacy";
 import * as tracking from "@/server/time/tracking";
+import * as integrations from "@/server/integrations/settings";
 import { requireUserForAction } from "@/server/session";
 
 const ORG_ROLES: OrgRole[] = ["SUPER_ADMIN", "ADMIN", "MEMBER", "GUEST"];
@@ -227,4 +228,32 @@ export async function moreAuditAction(filter: Record<string, string | undefined>
     before: String(before ?? ""),
     limit: 100,
   });
+}
+
+// Phase 8: Admin → Integrations. The settings service checks roles and writes the audit log.
+export async function setFeatureFlagAction(
+  key: string,
+  workspaceId: string | null,
+  enabled: boolean | null,
+): Promise<Out> {
+  const user = await requireUserForAction();
+  return run(() =>
+    integrations.setFlag(
+      user,
+      String(key),
+      workspaceId ? String(workspaceId) : null,
+      enabled === null ? null : Boolean(enabled),
+    ),
+  );
+}
+
+export async function setRestrictedIntegrationAction(
+  workspaceId: string,
+  kind: string,
+  allowed: boolean,
+): Promise<Out> {
+  const user = await requireUserForAction();
+  return run(() =>
+    integrations.setRestrictedAllowed(user, String(workspaceId), String(kind), Boolean(allowed)),
+  );
 }

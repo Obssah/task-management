@@ -21,6 +21,8 @@ export function envProblems(
   };
   need("REALTIME_SECRET");
   if (service === "web") need("BETTER_AUTH_SECRET");
+  // Decrypts webhook and chat URLs (Phase 8); the worker delivers, the web app stores.
+  if (service !== "realtime") need("INTEGRATION_SECRET");
   if (!env.DATABASE_URL) problems.push("DATABASE_URL is not set");
   if (!env.REDIS_URL) problems.push("REDIS_URL is not set");
   if (service === "web" && env.AUTH_RATE_LIMIT === "off")

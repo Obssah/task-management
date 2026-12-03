@@ -186,23 +186,26 @@ model User {
 }
 
 model Workspace {
-  id              String              @id @default(uuid()) @db.Uuid
-  orgId           String              @map("org_id") @db.Uuid
-  name            String
-  visibility      WorkspaceVisibility @default(PUBLIC)
-  timezone        String              @default("UTC")
+  id                  String              @id @default(uuid()) @db.Uuid
+  orgId               String              @map("org_id") @db.Uuid
+  name                String
+  visibility          WorkspaceVisibility @default(PUBLIC)
+  timezone            String              @default("UTC")
   /// §4.3: completion from REVIEW needs approval; moving straight from ACTIVE to DONE is refused.
-  reviewRequired  Boolean             @default(false) @map("review_required")
-  approverMode    ApproverMode        @default(EITHER) @map("approver_mode")
+  reviewRequired      Boolean             @default(false) @map("review_required")
+  approverMode        ApproverMode        @default(EITHER) @map("approver_mode")
   /// §5.1: null = inherit the organisation default.
-  tracking        TrackingMode?       @map("tracking")
+  tracking            TrackingMode?       @map("tracking")
   /// §5.6: manual entries need approval; edits lock after this many days (null = never).
-  manualApproval  Boolean             @default(false) @map("manual_approval")
-  manualLockDays  Int?                @map("manual_lock_days")
+  manualApproval      Boolean             @default(false) @map("manual_approval")
+  manualLockDays      Int?                @map("manual_lock_days")
   /// §3.2: subtask nesting limit (default 5, admin may raise to 10).
-  maxSubtaskDepth Int                 @default(5) @map("max_subtask_depth")
-  createdAt       DateTime            @default(now()) @map("created_at")
-  archivedAt      DateTime?           @map("archived_at")
+  maxSubtaskDepth     Int                 @default(5) @map("max_subtask_depth")
+  /// §2.2: integrations a Super Admin has allowed in this workspace when it is Restricted
+  /// ("api", "webhooks", "automations", "chat", "calendar"). Ignored for other visibilities.
+  integrationsAllowed String[]            @default([]) @map("integrations_allowed")
+  createdAt           DateTime            @default(now()) @map("created_at")
+  archivedAt          DateTime?           @map("archived_at")
 
   org          Organization          @relation(fields: [orgId], references: [id])
   memberships  WorkspaceMembership[]
@@ -1393,4 +1396,217 @@ model ReportSchedule {
   @@index([nextRunAt])
   @@index([userId])
   @@map("report_schedules")
+}
+
+// --- Phase 8: API, webhooks, automations, integrations, imports (SPEC.md §10, §13.5) -------
+
+/// §13.5 feature flags: off unless the environment offers the flag (FEATURE_FLAGS) and an
+/// Admin turns it on for the org; a workspace row overrides the org row.
+model FeatureFlag {
+  id          String   @id @default(uuid()) @db.Uuid
+  orgId       String   @map("org_id") @db.Uuid
+  workspaceId String?  @map("workspace_id") @db.Uuid
+  key         String
+  enabled     Boolean
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([orgId, workspaceId, key])
+  @@index([orgId, key])
+  @@map("feature_flags")
+}
+
+/// Personal API tokens. Only a hash is stored; the token is shown once. A token acts with its
+/// owner's access at the time of each request, narrowed by its scopes, never wider.
+model ApiToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  orgId      String    @map("org_id") @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  name       String
+  /// First characters of the token, to recognise it in lists ("tm_ab12cd34").
+  prefix     String
+  hash       String    @unique
+  scopes     String[]
+  expiresAt  DateTime? @map("expires_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  idempotency IdempotencyKey[]
+
+  @@index([userId])
+  @@map("api_tokens")
+}
+
+/// Responses to writes sent with an Idempotency-Key, replayed for 24 hours.
+model IdempotencyKey {
+  id          String   @id @default(uuid()) @db.Uuid
+  tokenId     String   @map("token_id") @db.Uuid
+  key         String
+  requestHash String   @map("request_hash")
+  status      Int
+  body        Json
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  token ApiToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+
+  @@unique([tokenId, key])
+  @@index([createdAt])
+  @@map("idempotency_keys")
+}
+
+enum HookKind {
+  WEBHOOK
+  SLACK
+  TEAMS
+}
+
+/// Outgoing webhooks and chat integrations for one workspace. They act with their creator's
+/// access at delivery time; the URL and signing secret are encrypted at rest.
+model Webhook {
+  id           String    @id @default(uuid()) @db.Uuid
+  orgId        String    @map("org_id") @db.Uuid
+  workspaceId  String    @map("workspace_id") @db.Uuid
+  createdById  String    @map("created_by_id") @db.Uuid
+  kind         HookKind  @default(WEBHOOK)
+  name         String
+  urlEnc       String    @map("url_enc")
+  /// Host only, for display.
+  urlHost      String    @map("url_host")
+  secretEnc    String?   @map("secret_enc")
+  events       String[]
+  active       Boolean   @default(true)
+  failingSince DateTime? @map("failing_since")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  deliveries WebhookDelivery[]
+
+  @@index([workspaceId, active])
+  @@map("webhooks")
+}
+
+enum DeliveryState {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model WebhookDelivery {
+  id             String        @id @default(uuid()) @db.Uuid
+  webhookId      String        @map("webhook_id") @db.Uuid
+  orgId          String        @map("org_id") @db.Uuid
+  eventId        String        @map("event_id") @db.Uuid
+  event          String
+  entityType     String        @map("entity_type")
+  entityId       String        @map("entity_id") @db.Uuid
+  state          DeliveryState @default(PENDING)
+  attempts       Int           @default(0)
+  nextAttemptAt  DateTime      @default(now()) @map("next_attempt_at")
+  responseStatus Int?          @map("response_status")
+  error          String?
+  createdAt      DateTime      @default(now()) @map("created_at")
+  deliveredAt    DateTime?     @map("delivered_at")
+
+  webhook Webhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@unique([webhookId, eventId])
+  @@index([state, nextAttemptAt])
+  @@map("webhook_deliveries")
+}
+
+/// "When [trigger] and [conditions], do [actions]" for one workspace, run with the owner's
+/// permissions at run time.
+model Automation {
+  id          String    @id @default(uuid()) @db.Uuid
+  orgId       String    @map("org_id") @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  ownerId     String    @map("owner_id") @db.Uuid
+  name        String
+  enabled     Boolean   @default(true)
+  trigger     String
+  conditions  Json      @default("[]")
+  actions     Json      @default("[]")
+  runCount    Int       @default(0) @map("run_count")
+  lastRunAt   DateTime? @map("last_run_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  runs AutomationRun[]
+
+  @@index([workspaceId, enabled])
+  @@map("automations")
+}
+
+enum RunState {
+  DONE
+  NO_MATCH
+  FAILED
+  LOOP_STOPPED
+  RATE_LIMITED
+}
+
+model AutomationRun {
+  id           String   @id @default(uuid()) @db.Uuid
+  automationId String   @map("automation_id") @db.Uuid
+  eventId      String   @map("event_id") @db.Uuid
+  taskId       String?  @map("task_id") @db.Uuid
+  depth        Int
+  state        RunState
+  detail       String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  automation Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+
+  @@unique([automationId, eventId])
+  @@index([automationId, createdAt])
+  @@map("automation_runs")
+}
+
+/// A private calendar (ICS) link to the person's tasks with due dates. Only a hash is stored.
+model CalendarFeed {
+  id         String    @id @default(uuid()) @db.Uuid
+  orgId      String    @map("org_id") @db.Uuid
+  userId     String    @unique @map("user_id") @db.Uuid
+  hash       String    @unique
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastUsedAt DateTime? @map("last_used_at")
+
+  @@map("calendar_feeds")
+}
+
+enum ImportSource {
+  CSV
+  TRELLO
+  NOTION
+}
+
+enum ImportState {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+/// A file import into one project, run by the worker with the requester's access.
+model ImportJob {
+  id         String       @id @default(uuid()) @db.Uuid
+  orgId      String       @map("org_id") @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  projectId  String       @map("project_id") @db.Uuid
+  source     ImportSource
+  fileName   String       @map("file_name")
+  /// Parsed rows ready to create, kept until the job finishes.
+  rows       Json
+  state      ImportState  @default(QUEUED)
+  created    Int          @default(0)
+  failed     Int          @default(0)
+  errors     Json         @default("[]")
+  createdAt  DateTime     @default(now()) @map("created_at")
+  finishedAt DateTime?    @map("finished_at")
+  /// Heartbeat while RUNNING: a job whose worker died is resumed after 5 minutes.
+  claimedAt  DateTime?    @map("claimed_at")
+
+  @@index([state, createdAt])
+  @@index([userId, createdAt])
+  @@map("import_jobs")
 }

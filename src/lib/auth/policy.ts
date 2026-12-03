@@ -16,6 +16,12 @@ export interface Actor {
   memberships: ReadonlyMap<string, WorkspaceRole>;
   /** projectIds a Guest was invited to. */
   guestProjects?: ReadonlySet<string>;
+  /**
+   * Workspaces this actor may not reach even if a member: set when acting through an
+   * integration (API token, webhook, automation, chat, calendar) for Restricted workspaces a
+   * Super Admin hasn't opened to that integration (§2.2).
+   */
+  excludedWorkspaceIds?: ReadonlySet<string>;
 }
 
 export interface WorkspaceResource {
@@ -59,6 +65,7 @@ const ADMINS: readonly OrgRole[] = ["SUPER_ADMIN", "ADMIN"];
 export function can(actor: Actor, action: Action, resource: Resource): boolean {
   if (!actor.active || actor.orgId !== resource.orgId) return false;
   const ws = resource.kind === "workspace" ? resource : resource.workspace;
+  if (actor.excludedWorkspaceIds?.has(ws.id)) return false;
   const role = actor.memberships.get(ws.id);
   const isAdmin = ADMINS.includes(actor.orgRole);
   const isMember = role !== undefined;

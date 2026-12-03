@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Activity, Clock, Gauge, Layers, ScrollText, Shield, Users } from "lucide-react";
+import { Activity, Clock, Gauge, Layers, Plug, ScrollText, Shield, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/misc";
@@ -13,6 +13,8 @@ import { activitySettings } from "@/server/activity";
 import { listAuditLog } from "@/server/audit-log";
 import { listLeave } from "@/server/privacy";
 import { parseWeights } from "@/lib/domain/kpi";
+import { integrationSettings, RESTRICTED_KINDS } from "@/server/integrations/settings";
+import { IntegrationsSection } from "./integrations-section";
 import { ActivitySection } from "./activity-section";
 import { ScorecardSection } from "./scorecard-section";
 import { TrackingSection } from "./admin";
@@ -24,7 +26,14 @@ import { WorkspacesSection, type AdminWorkspace } from "./workspaces-section";
 export const metadata: Metadata = { title: "Admin settings" };
 
 type Section =
-  "users" | "workspaces" | "security" | "tracking" | "activity" | "scorecards" | "audit";
+  | "users"
+  | "workspaces"
+  | "security"
+  | "tracking"
+  | "activity"
+  | "scorecards"
+  | "integrations"
+  | "audit";
 
 export default async function AdminPage({
   searchParams,
@@ -43,6 +52,7 @@ export default async function AdminPage({
     { id: "tracking", label: "Time tracking", icon: Clock },
     { id: "activity", label: "Activity and privacy", icon: Activity },
     { id: "scorecards", label: "Scorecards", icon: Gauge },
+    { id: "integrations", label: "Integrations", icon: Plug },
     { id: "audit", label: "Audit log", icon: ScrollText },
   ];
   const section: Section = sections.some((s) => s.id === requested) ? requested! : "users";
@@ -83,6 +93,7 @@ export default async function AdminPage({
           {section === "tracking" && <TrackingData />}
           {section === "activity" && <ActivityData orgId={user.orgId} />}
           {section === "scorecards" && <ScorecardData orgId={user.orgId} />}
+          {section === "integrations" && <IntegrationsData />}
           {section === "audit" && <AuditData params={params} />}
         </div>
       </div>
@@ -276,6 +287,19 @@ async function ScorecardData({ orgId }: { orgId: string }) {
     <ScorecardSection
       weights={parseWeights(org.scorecardWeights)}
       minSample={org.scorecardMinSample}
+    />
+  );
+}
+
+async function IntegrationsData() {
+  const user = await requireUser();
+  const view = await integrationSettings(user);
+  return (
+    <IntegrationsSection
+      view={{
+        ...view,
+        restrictedKinds: Object.entries(RESTRICTED_KINDS).map(([key, label]) => ({ key, label })),
+      }}
     />
   );
 }

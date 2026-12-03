@@ -5,6 +5,7 @@
  */
 import type { Prisma } from "@prisma/client";
 import type { TriggerKind } from "@/lib/domain/notifications";
+import { runContext } from "../run-context";
 
 export interface NotifyInput {
   orgId: string;
@@ -30,6 +31,7 @@ export interface NotifyPayload extends Omit<NotifyInput, "recipients" | "orgId">
 }
 
 export async function notify(tx: Prisma.TransactionClient, n: NotifyInput): Promise<void> {
+  if (runContext()?.quiet) return;
   const recipients = [...new Set(n.recipients.filter((r): r is string => !!r && r !== n.actorId))];
   if (recipients.length === 0) return;
   const { orgId, ...rest } = n;

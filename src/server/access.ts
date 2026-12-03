@@ -14,6 +14,7 @@ export function workspaceWhere(actor: Actor): Prisma.WorkspaceWhereInput {
   return {
     orgId: actor.orgId,
     archivedAt: null,
+    ...(actor.excludedWorkspaceIds?.size ? { id: { notIn: [...actor.excludedWorkspaceIds] } } : {}),
     OR: isAdmin(actor)
       ? [{ visibility: { in: ["PUBLIC", "PRIVATE"] } }, member]
       : [{ visibility: "PUBLIC" }, member],

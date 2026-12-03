@@ -16,18 +16,44 @@ export const ENTRY_POINTS: Record<string, Guard> = {
   "src/app/forgot-password/page.tsx": "public",
   "src/app/reset-password/page.tsx": "public",
   "src/app/api/health/route.ts": "public",
+  // REST API v1 (§10): bearer token → owner's access at request time (integrationUser: minus
+  // Restricted workspaces not opened to the API) + token scopes; every handler goes through
+  // the task/comment services or taskWhere/projectWhere/workspaceWhere; invisible → 404.
+  "src/app/api/v1/[...path]/route.ts": "token",
+  // Calendar feed (§10): secret link (SHA-256 stored) → owner's access now, assigned tasks only,
+  // Restricted workspaces excluded unless opened to calendars; calendar flag; unknown → 404.
+  "src/app/api/calendar/[token]/route.ts": "token",
   // Better Auth endpoints: each enforces its own session/token checks; sign-up is disabled.
   "src/app/api/auth/[...all]/route.ts": "public",
   "src/app/invite/[token]/page.tsx": "token",
   "src/app/invite/[token]/actions.ts": "token",
   "src/app/(app)/settings/security/page.tsx": "session",
   "src/app/(app)/settings/security/actions.ts": "session",
+  // Own tokens only; the token service checks the api flag, role, scopes and limits.
+  "src/app/(app)/settings/developer/page.tsx": "session",
+  "src/app/(app)/settings/developer/actions.ts": "session",
+  // Generated from the OpenAPI document; no data, any signed-in user.
+  "src/app/(app)/developers/page.tsx": "session",
   "src/app/(app)/my-tasks/page.tsx": { policy: "taskWhere(actor) + assignee = self" },
   "src/app/(app)/projects/[projectId]/page.tsx": {
     policy: "projectWhere(actor) → 404; taskWhere(actor)",
   },
   "src/app/(app)/tasks/[taskId]/page.tsx": { policy: "taskWhere(actor) → 404" },
+  "src/app/(app)/projects/[projectId]/import/page.tsx": {
+    policy: "importContext: projectWhere(actor) + can(task.create) else 404",
+  },
+  "src/app/(app)/projects/[projectId]/import/actions.ts": {
+    policy:
+      "startImport: projectWhere + can(task.create) + imports flag; rows re-validated; worker creates via task service as the requester",
+  },
   "src/app/(app)/trash/page.tsx": { policy: "taskWhere(actor), trashed only" },
+  "src/app/(app)/workspaces/[workspaceId]/settings/integrations/page.tsx": {
+    policy: "listHooks/listAutomations: can(workspace.manage) else 404",
+  },
+  "src/app/(app)/workspaces/[workspaceId]/settings/integrations/actions.ts": {
+    policy:
+      "webhooks/automations services: can(workspace.manage) + feature flag + Restricted opening; deliveries and runs re-check the creator/owner",
+  },
   "src/app/(app)/workspaces/[workspaceId]/settings/page.tsx": {
     policy: "can(workspace.manage) else 404",
   },
@@ -99,7 +125,7 @@ export const ENTRY_POINTS: Record<string, Guard> = {
   },
   "src/app/(app)/admin/actions.ts": {
     policy:
-      "admin-policy (canInvite/canChangeRole/canDeactivate/canSetManager) + can(workspace.manageMembers); activity settings and leave: Admins; erasure: Super Admin; audit paging: auditScope(user)",
+      "admin-policy (canInvite/canChangeRole/canDeactivate/canSetManager) + can(workspace.manageMembers); activity settings and leave: Admins; erasure: Super Admin; audit paging: auditScope(user); feature flags: Admins (Restricted workspaces they can see); Restricted openings: Super Admin",
   },
   "src/server/realtime-server.ts": {
     policy: "realtime.connect (token) + subscribe denied by default",

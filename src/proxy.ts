@@ -16,6 +16,9 @@ const PUBLIC = [
   "/invite",
   "/api/auth",
   "/api/health",
+  // Token-authenticated (§10): personal API tokens and private calendar links, never cookies.
+  "/api/v1",
+  "/api/calendar",
 ];
 
 export function proxy(request: NextRequest) {

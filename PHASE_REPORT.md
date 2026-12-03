@@ -1,5 +1,102 @@
 # Phase report
 
+## Phase 8: integrations (complete; phase 9 after launch)
+
+Decisions D66–D75. The owner chose to build phase 8 now and phase 9 after launch (D66).
+
+### Built
+
+- **Feature flags (D67)**: every Release 2 feature is off until the server offers it
+  (`FEATURE_FLAGS`) and an Admin turns it on in Admin → Integrations; webhooks, automations,
+  chat posts and imports can be overridden per workspace. Every change is audited.
+- **Integrations act as a person (D68)**: a token's owner, a webhook's creator, a rule's
+  owner, a calendar link's owner, with their access at the moment it runs. Restricted
+  workspaces stay out of reach of every integration until the Super Admin opens one to that
+  kind (Admin → Integrations), even for members.
+- **REST API v1 (D69)**: personal tokens in Settings → Developer (read, or read and write;
+  expiry; shown once, stored hashed), workspaces, statuses, projects, tasks (list with
+  filters and cursor paging, read, create, update, trash), comments and time entries.
+  Idempotency keys on writes, 600 requests a minute per token, invisible means 404, every
+  change audited with source API. An OpenAPI 3.1 document and a `/developers` reference
+  page generated from it.
+- **Event stream (D70)**: public event names (`task.created`, `task.status_changed`,
+  `comment.created`, …) written to the outbox in the same transaction as the audit entry.
+- **Webhooks, Slack and Teams (D71)**: per workspace; signed (HMAC-SHA256), retried with
+  backoff for about a day, turned off after three days of failures with the reason shown,
+  HTTPS only and never to private addresses (checked at connect time, so DNS rebinding is
+  refused). URLs and secrets encrypted at rest. Each delivery is built from what the creator
+  can see when it is sent. Delivery log per hook, a test button and secret rotation.
+- **Automations (D72)**: "when, if, then" rules with up to ten conditions and five actions
+  (status, assignee, priority, due date, label, comment), run through the task services as
+  the rule's owner; loops stop at three steps; 60 runs a minute per rule; each run logged.
+- **Calendar feed (D73)**: a private ICS link for the person's assigned tasks with due dates,
+  for Google Calendar, Outlook and Apple Calendar; reset or remove at any time.
+- **Imports (D74, D75)**: CSV, Notion CSV and Trello JSON from a project's Import button:
+  column, status and people mapping with a preview; the worker creates the tasks as the
+  requester, resumable, quiet (no per-row notifications or webhooks), one "Import finished"
+  notification.
+- **Seed**: the demo organisation has every integration turned on.
+
+### Exit criteria
+
+- Unit: `automations.test.ts` (4, rule parsing and matching) and `imports.test.ts` (8: CSV,
+  Notion, Trello, dates, priorities, ICS line folding).
+- Integration: `api.test.ts` (13: scopes, flag off, Restricted opening, 404 parity, audit
+  source, unknown fields, idempotency, versions and workflow, viewer 403, paging,
+  revocation and deactivation); `webhooks.test.ts` (11: URL checks, signed delivery,
+  backoff, auto-disable, private comments and removed creators skipped, Restricted chat
+  opening, automations as owner with loop bound and demoted owner); `imports-calendar.test.ts`
+  (6: permissions and re-validation, quiet import, workflow notes, resume, calendar
+  visibility and Restricted, link reset/remove/flag/deactivation).
+- End to end (`integrations.spec.ts`, 3): a token through the UI works against the API, is
+  refused a write, and stops working when revoked; a CSV import completes through the real
+  worker; workspace integrations and the generated docs. Developer settings, API docs,
+  Admin → Integrations, workspace integrations and the import page pass axe in light and dark.
+
+### Bugs found and fixed during the phase
+
+- The organisation-level feature flag row allowed duplicates: Postgres treats NULL
+  workspaces as distinct in a unique index. Fixed with `NULLS NOT DISTINCT` (D67).
+- Importing a row mapped to Done failed: new tasks must start not started or active. It is
+  now created and then moved through the workflow, with a note when the workflow refuses.
+- Imports first sent a notification and a webhook event per row; bulk work is now quiet
+  (D75).
+- Axe found colour-only inline links and a code block that couldn't be scrolled by keyboard
+  on the new screens; links are underlined and code blocks focusable.
+- An orphaned production server from an earlier run was reused by the end-to-end suite
+  (`reuseExistingServer` outside CI) and served an old build, which showed up as realtime
+  and missing-page failures. Not a product bug; noted for local runs.
+
+### Checks
+
+Unit 224, integration 239 (+5 todo; new `api.test.ts`, `webhooks.test.ts`,
+`imports-calendar.test.ts`), end-to-end 73 (desktop + phone; new `integrations.spec.ts`, axe
+light and dark on the five new screens). Lint, format and typecheck clean. Migrations: no
+drift; three new migrations add tables, a column and a unique index, with no destructive
+statements. `pnpm audit --prod --audit-level high`: no known vulnerabilities. JS budget: 18
+pages including the four new ones; heaviest 192.2 KB gzip of 200 KB (a project with a task
+open, unchanged), developer settings 170.0 KB, import 172.0 KB, workspace integrations
+173.5 KB, API docs 166.6 KB. Lighthouse passes signed in (17 pages, 5 runs each; median LCP
+at most 0.96 s, single-run outliers of 2.5–3.5 s on a busy runner) and signed out, with one
+total-blocking-time warning on sign-in (226 ms against the 200 ms warning line; the error
+line is 400 ms). Load test on a freshly seeded scale database (500 people, 100,206 tasks), now
+with three REST API targets (list, read, create with an idempotency key): all 20 targets within
+budget, worst read p95 145 ms (search; budget 300), worst write p95 52 ms (budget 500); API
+list 64 ms, read 26 ms, create 50 ms.
+
+### Notes
+
+- Slack and Teams use incoming-webhook URLs, not OAuth apps (D71); a calendar feed instead of
+  two-way calendar sync (D73).
+- Phase 9 (polish) waits until after launch (D66). Known follow-ups for it: paging My Tasks
+  (phase 7 note), and the items in SPEC.md's build order.
+
+### Still open
+
+- From Release 1: production deploy (hosting choice and GitHub repository), email provider
+  and VAPID keys, a manual screen-reader pass.
+- `INTEGRATION_SECRET` must be set in each deployed environment's secrets before release.
+
 ## Phase 7: KPIs, dashboards, scorecards (complete)
 
 Decisions D58–D65.

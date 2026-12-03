@@ -16,6 +16,14 @@ import {
 import type { NotifyPayload } from "../src/server/notifications/enqueue";
 import { createWebPushSender } from "../src/server/notifications/push";
 import { relayOnce } from "../src/server/outbox-relay";
+import { runAutomations } from "../src/server/integrations/automations";
+import { runImports } from "../src/server/integrations/imports";
+import { safePost } from "../src/server/integrations/http";
+import {
+  deliverDue,
+  fanOutHooks,
+  type IntegrationPayload,
+} from "../src/server/integrations/webhooks";
 import { runRetention } from "../src/server/retention";
 import { runDueReminders } from "../src/server/reminders";
 import { purgeTrash, runScheduledRecurrences } from "../src/server/tasks/service";
@@ -41,11 +49,33 @@ async function main() {
   const deliver = (orgId: string, payload: unknown) =>
     deliverNotification(delivery, orgId, payload as NotifyPayload);
 
+  // §10: one audited change → webhook and chat deliveries, then matching automation rules.
+  const integrate = async (orgId: string, payload: unknown) => {
+    const p = payload as IntegrationPayload;
+    await fanOutHooks(orgId, p);
+    await runAutomations(orgId, p);
+  };
+
+  // Webhook delivery loop: signed POSTs with backoff (§10).
+  async function webhookLoop() {
+    while (!stopping) {
+      try {
+        const n = await deliverDue({ post: safePost, appUrl: delivery.appUrl });
+        if (n === 0) await new Promise((r) => setTimeout(r, 1000));
+      } catch (err) {
+        console.error(
+          JSON.stringify({ level: "error", msg: "webhook delivery failed", err: String(err) }),
+        );
+        await new Promise((r) => setTimeout(r, 5000));
+      }
+    }
+  }
+
   // Outbox relay loop (SPEC.md §8.1).
   async function relayLoop() {
     while (!stopping) {
       try {
-        const n = await relayOnce(prisma, redis, 100, { deliver });
+        const n = await relayOnce(prisma, redis, 100, { deliver, integrate });
         lastRelayOk = Date.now();
         if (n === 0) await new Promise((r) => setTimeout(r, 500));
       } catch (err) {
@@ -79,6 +109,8 @@ async function main() {
   );
   // §9 exports are background jobs; scheduled reports queue exports when due.
   await queue.upsertJobScheduler("exports", { every: 2_000 }, { name: "exports" });
+  // §10 imports: one job per run; a job abandoned by a dead worker resumes after 5 minutes.
+  await queue.upsertJobScheduler("imports", { every: 2_000 }, { name: "imports" });
 
   const worker = new Worker(
     "system",
@@ -88,6 +120,7 @@ async function main() {
       if (job.name === "recurrences") return { created: await runScheduledRecurrences() };
       if (job.name === "trash-purge") return { purged: await purgeTrash() };
       if (job.name === "kpi-snapshot") return await runKpiSnapshots(new Date(), prisma);
+      if (job.name === "imports") return { created: await runImports(prisma) };
       if (job.name === "exports") {
         const scheduled = await runReportSchedules(prisma);
         return { scheduled, built: await runExports(prisma) };
@@ -125,6 +158,7 @@ async function main() {
   );
 
   void relayLoop();
+  void webhookLoop();
 
   for (const sig of ["SIGTERM", "SIGINT"] as const) {
     process.on(sig, async () => {
