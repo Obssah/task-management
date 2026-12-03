@@ -31,6 +31,8 @@ export interface TaskResource {
   workspace: WorkspaceResource;
   projectId: string;
   assigneeIds: readonly string[];
+  /** Reporting managers of the task's assignees (§7.2 private comments, §7.3 follow-ups). */
+  assigneeManagerIds?: readonly string[];
 }
 
 export type Resource = WorkspaceResource | TaskResource;
@@ -44,7 +46,10 @@ export type Action =
   | "task.create"
   | "task.edit"
   | "task.setTrackingOverride"
-  | "task.viewPrivateManagerComments";
+  | "task.comment"
+  | "task.writeManagerComment"
+  | "task.viewPrivateManagerComments"
+  | "task.manageFollowUps";
 
 const ADMINS: readonly OrgRole[] = ["SUPER_ADMIN", "ADMIN"];
 
@@ -89,16 +94,27 @@ export function can(actor: Actor, action: Action, resource: Resource): boolean {
       return (isMember && role !== "VIEWER") || adminApplies;
     case "task.setTrackingOverride":
       return isManager || adminApplies;
+    case "task.comment":
+      return (isMember && role !== "VIEWER") || adminApplies;
+    case "task.writeManagerComment":
+    case "task.manageFollowUps":
+      // §1.2 / §7.2 / §7.3: Workspace Managers, Admins with access, and the reporting manager
+      // of an assignee, who still needs to see the task (a reporting line grants no content).
+      return isManager || adminApplies || (canSee && reportsToActor(actor, resource));
     case "task.viewPrivateManagerComments": {
       // §7.2: never visible to the task's assignees, whatever roles they hold.
       if (resource.kind !== "task" || resource.assigneeIds.includes(actor.id)) return false;
-      return isManager || adminApplies;
+      return isManager || adminApplies || (canSee && reportsToActor(actor, resource));
     }
     default: {
       const exhaustive: never = action;
       return exhaustive;
     }
   }
+}
+
+function reportsToActor(actor: Actor, r: Resource): boolean {
+  return r.kind === "task" && (r.assigneeManagerIds ?? []).includes(actor.id);
 }
 
 /** A denied read on a resource must be indistinguishable from a missing one. */

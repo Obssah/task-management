@@ -20,6 +20,7 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { useLive } from "@/components/app/live";
 import { StatusIcon } from "@/components/ui/status";
 import type { CurrentUserView, LinkedTask, NavProject, NavWorkspace } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -28,7 +29,17 @@ import { NewProjectDialog } from "./new-project-dialog";
 const VIS_ICON = { PUBLIC: Globe, PRIVATE: Lock, RESTRICTED: ShieldCheck } as const;
 const VIS_LABEL = { PUBLIC: "Public", PRIVATE: "Private", RESTRICTED: "Restricted" } as const;
 
-function NavItem({ href, icon, children }: { href: string; icon: ReactNode; children: ReactNode }) {
+function NavItem({
+  href,
+  icon,
+  children,
+  badge,
+}: {
+  href: string;
+  icon: ReactNode;
+  children: ReactNode;
+  badge?: number;
+}) {
   const pathname = usePathname();
   const active = pathname === href || pathname.startsWith(`${href}/`);
   return (
@@ -42,6 +53,15 @@ function NavItem({ href, icon, children }: { href: string; icon: ReactNode; chil
     >
       {icon}
       <span className="flex-1 truncate">{children}</span>
+      {!!badge && (
+        <span
+          data-testid="unread-badge"
+          className="bg-accent text-accent-fg tabular rounded-full px-1.5 text-[11px] leading-4 font-medium"
+        >
+          {badge > 99 ? "99+" : badge}
+          <span className="sr-only"> unread</span>
+        </span>
+      )}
     </Link>
   );
 }
@@ -72,6 +92,7 @@ export function Sidebar({
   onNavigate?: () => void;
 }) {
   const [newProjectIn, setNewProjectIn] = useState<{ id: string; name: string } | null>(null);
+  const live = useLive();
   const isGuest = user.orgRole === "GUEST";
   const isAdmin = user.orgRole === "ADMIN" || user.orgRole === "SUPER_ADMIN";
   return (
@@ -90,8 +111,7 @@ export function Sidebar({
             <NavItem href="/my-tasks" icon={<ListChecks />}>
               My Tasks
             </NavItem>
-            {/* The next four still run on phase-0 sample data; they connect in later phases. */}
-            <NavItem href="/inbox" icon={<Inbox />}>
+            <NavItem href="/inbox" icon={<Inbox />} badge={live?.unread}>
               Inbox
             </NavItem>
             <NavItem href="/attention" icon={<AlertCircle />}>

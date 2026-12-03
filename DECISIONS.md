@@ -191,3 +191,55 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
   themselves (LCP < 2 s, CLS < 0.1, TBT < 400 ms) are unchanged.
 - The dashboard is now rendered on the server, with only its Chart/Table switch in the
   browser; its blocking time fell from about 420 ms to 70–220 ms.
+
+## D29. One delivery path for every notification
+
+- A change writes a "notify" outbox row in its own transaction. The worker then, per
+  recipient: checks again that they can see the task, workspace and (private) comment; merges
+  it into an unread row about the same task from the last 2 minutes ("3 updates on WEB-101"),
+  except urgent items and private-comment items, which never merge; writes the Inbox row;
+  sends it live to the person's open tabs; pushes to devices only when no tab is focused,
+  outside quiet hours, and never for Low priority; emails per the person's settings. Every
+  attempt is logged. Unread urgent items are emailed after 15 minutes.
+- Devices get only "You have an update" for restricted workspaces: lock screens are not
+  private.
+- Read state lives on the server, so it syncs across devices; each change tells open tabs.
+
+## D30. Attachments are deferred until hosting is chosen
+
+- Attachments (§7.1) need object storage, virus scanning and signed URLs, which depend on the
+  hosting choice still open. Comments, mentions and everything else in phase 4 are built; the
+  attachment surface is listed as a `todo` in the restricted-surfaces test so it gets the same
+  checks when it lands.
+
+## D31. Popups and toasts follow the most recently focused tab
+
+- All open tabs receive each live notification and update their badges. Only the tab focused
+  most recently shows the toast or the follow-up popup; tabs agree on that over a
+  BroadcastChannel. Tabs tell the server when they are focused (with a 30 s heartbeat, 45 s
+  expiry), and that is what decides whether to push to devices.
+- A follow-up ask is a popup that can't be dismissed, only answered. It reappears on the next
+  open if the app was closed when it was sent. The answer is posted on the task as a comment.
+
+## D32. Private manager notes are filtered in one place
+
+- `commentWhere()` decides which comments someone can see, and every read uses it: the task's
+  comment list, counts, search, notifications and the Inbox. Assignees never see a private
+  note, whatever role they also hold. Mentions in a private note reach only people who can see
+  it.
+
+## D33. Device notifications are asked for in context
+
+- The browser's permission prompt appears only when someone presses "Turn on" (Inbox banner
+  or Notification settings), never on page load. When the browser has blocked notifications we
+  explain how to allow them; on iPhone and iPad we explain that the app has to be added to the
+  home screen first. Without VAPID keys configured the server sends no pushes and says so.
+
+## D34. Deferred from phase 4
+
+- Presence ("who else is viewing this task") is not built yet; it rides on the same realtime
+  rooms and is left for phase 9 polish.
+- "Estimate threshold" and "timer auto-paused" notifications exist as triggers and settings,
+  and start firing when time tracking lands in phase 5.
+- Whether Super Admins can read audit entries for restricted workspaces they are not in is
+  still an open question from phase 3.

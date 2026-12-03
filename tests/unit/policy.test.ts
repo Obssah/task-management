@@ -102,6 +102,37 @@ describe("policy §1–2", () => {
     expect(can(mgr, "task.viewPrivateManagerComments", task(priv, ["u2"]))).toBe(true);
   });
 
+  it("reporting managers see private comments and set follow-ups only on tasks they can see (§1.2, §7.2)", () => {
+    const pub = ws("PUBLIC");
+    const res = ws("RESTRICTED");
+    const member = actor("MEMBER", { [pub.id]: "MEMBER" });
+    const reportsTo = (w: WorkspaceResource, assignees = ["u2"]) => ({
+      ...task(w, assignees),
+      assigneeManagerIds: ["u1"],
+    });
+    expect(can(member, "task.viewPrivateManagerComments", reportsTo(pub))).toBe(true);
+    expect(can(member, "task.manageFollowUps", reportsTo(pub))).toBe(true);
+    expect(can(member, "task.writeManagerComment", reportsTo(pub))).toBe(true);
+    // Not their report's task: nothing.
+    expect(can(member, "task.manageFollowUps", task(pub, ["u2"]))).toBe(false);
+    expect(can(member, "task.viewPrivateManagerComments", task(pub, ["u2"]))).toBe(false);
+    // The reporting line grants no access to a restricted workspace they are not in.
+    expect(can(member, "task.viewPrivateManagerComments", reportsTo(res))).toBe(false);
+    expect(can(member, "task.manageFollowUps", reportsTo(res))).toBe(false);
+    // Still never when they are an assignee themselves.
+    expect(can(member, "task.viewPrivateManagerComments", reportsTo(pub, ["u1", "u2"]))).toBe(
+      false,
+    );
+  });
+
+  it("commenting follows editing; viewers and guests read only", () => {
+    const pub = ws("PUBLIC");
+    expect(can(actor("MEMBER", { [pub.id]: "MEMBER" }), "task.comment", task(pub))).toBe(true);
+    expect(can(actor("MEMBER", { [pub.id]: "VIEWER" }), "task.comment", task(pub))).toBe(false);
+    expect(can(actor("GUEST"), "task.comment", task(pub))).toBe(false);
+    expect(can(actor("ADMIN"), "task.comment", task(pub))).toBe(true);
+  });
+
   it("only managers and admins set tracking overrides", () => {
     const pub = ws("PUBLIC");
     expect(

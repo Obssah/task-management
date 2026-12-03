@@ -249,3 +249,9 @@
   color: var(--accent-text);
   text-decoration: underline;
 }
+
+/* Mentions inside the comment editor (§7.1). */
+.prose-task .mention {
+  color: var(--accent-text);
+  font-weight: 500;
+}

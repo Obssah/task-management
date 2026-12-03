@@ -1,5 +1,62 @@
 # Phase report
 
+## Phase 4: collaboration (complete)
+
+### Built
+
+- **Comments (§7.1)** on every task: threads with replies, rich text with @mentions (only
+  workspace members who can see the comment can be mentioned), edit with an "edited" marker and
+  full history, delete, reactions, resolve and reopen threads. Comments are searchable through
+  the same permission filter as everything else.
+- **Manager notes (§7.2)**: managers and the assignees' reporting managers can post a note that
+  is either "Private" (never shown to assignees, on any surface) or "Visible to assignee".
+- **Follow-ups (§7.3)**: "Ask for an update" now, once later, or on a weekly schedule. Asks wait
+  for the person's working hours, leave and quiet hours; the reply window counts working time.
+  The ask is a popup that can only be answered (progress, notes, blockers); the answer is posted
+  on the task. Missed asks show in Needs attention; two misses in a row escalate to the
+  requester's manager. Follow-ups stop when the task closes and move with reassignment.
+- **Approvals (§7.4)**: completing a task without the right to, and changing an estimate after
+  time is logged, become approval requests routed to the right people, with reminders and
+  escalation one level up the reporting line, then to Admins. Approve or request changes from
+  the task banner or from Needs attention.
+- **Notifications (§8)**: Inbox with unread, snoozed and all; mark read/unread, mark all read
+  (with undo), snooze; badge in the sidebar that updates live and stays in sync across devices.
+  Toasts bottom-right (6 s, pause on hover, at most 3 with "+N more"). Device notifications
+  through Web Push with a service worker, asked for in context, with a clear message when the
+  browser has blocked them and an explanation for iPhone and iPad. Email per preference, urgent
+  items emailed if unread after 15 minutes, daily or weekly digests at the start of the
+  working day. Notification settings per person (channels per trigger, working hours, quiet
+  hours, away until, digest, sound) and organization defaults with mandatory triggers for Admins.
+- **Needs attention (§7.5)** for managers: approvals, overdue, blocked, missed follow-ups, over
+  estimate, stale and needs-reassignment, across the workspaces they manage and the people who
+  report to them.
+- The phase-0 sample Inbox and Needs attention screens are replaced with real data. The seed
+  has a comment thread with a mention, a private and a visible manager note, Inbox items, a
+  scheduled follow-up and a pending approval.
+
+### Exit criteria status
+
+| Criterion                                                | Status                                                                                                                                                                                                         |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Popup rules tested across two tabs and a closed app      | Passing: `tests/e2e/notifications.spec.ts` (two tabs of one person: toast and mandatory popup only in the last-focused tab, badge in both; app closed: Inbox and the unanswered popup wait for the next open)  |
+| Private comments invisible to assignees on every surface | Passing: integration `tests/integration/private-comments.test.ts` (comment list, counts, search, mentions, notifications, Inbox, realtime, device and email content) and e2e `tests/e2e/collaboration.spec.ts` |
+
+### Checks
+
+Unit 138, integration 156 (+5 todo), end-to-end 51 (desktop + phone, axe light/dark, now
+including the new pages). JS budget: highest route 198.0 KB gzip of 200 KB (a project with a
+task open); comments and follow-ups load when scrolled into view to stay under it. Lighthouse
+(signed-in, 5 runs per page): LCP medians 0.61–0.64 s, TBT medians 76–125 ms, CLS ≤ 0.016;
+signed-out pages pass. The Inbox first failed LCP (3.4 s) because the device-notification
+prompt painted late as the largest text; it is now a one-line strip.
+
+### Not done in phase 4 (and where it goes)
+
+- Attachments need storage tied to the hosting choice (D30).
+- Presence on a task (phase 9 polish).
+- "Estimate threshold" and "timer auto-paused" notifications fire once time tracking lands
+  (phase 5).
+
 ## Phase 3: restricted workspaces end to end (complete)
 
 ### Built

@@ -38,6 +38,8 @@ const signedIn = () => {
     "/admin?section=workspaces",
     "/admin?section=tracking",
     "/settings/security",
+    "/settings/notifications",
+    `/tasks/${fx.tasks["WEB-101"]}`,
     "/gallery",
   ];
 };

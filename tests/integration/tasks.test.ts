@@ -289,13 +289,24 @@ describe("workflow §4 against the database", () => {
       error: expect.stringMatching(/requires review/),
     });
     expect((await move("dev", id, "In review", {}, "review")).ok).toBe(true);
-    // dev is the reporter AND the assignee: may not approve their own work.
+    // dev is the reporter AND the assignee: may not approve their own work, so the move
+    // becomes an approval request (§7.4) and the task stays in review.
     expect(await move("dev", id, "Done", {}, "review")).toMatchObject({
-      ok: false,
-      error: expect.stringMatching(/own work/),
+      ok: true,
+      approvalRequested: true,
+      status: "In review",
     });
-    expect(await move("dev2", id, "Done", {}, "review")).toMatchObject({ ok: false }); // neither reporter nor manager
+    const req = await prisma.approval.findFirstOrThrow({ where: { taskId: id, state: "PENDING" } });
+    expect(req.kind).toBe("TASK_COMPLETION");
+    expect(req.approverIds).not.toContain(users.dev);
+    expect(req.approverIds).toContain(users.mgr);
+    // Neither reporter nor manager: also only a request, never a move.
+    expect(await move("dev2", id, "Done", {}, "review")).toMatchObject({ approvalRequested: true });
     expect((await move("mgr", id, "Done", {}, "review")).ok).toBe(true);
+    // The manager's move settles the pending request.
+    expect((await prisma.approval.findUniqueOrThrow({ where: { id: req.id } })).state).toBe(
+      "APPROVED",
+    );
   });
 });
 

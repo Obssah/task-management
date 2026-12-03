@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useState, type ReactNode } from "react";
+import { LiveProvider } from "@/components/app/live";
 import { RealtimeBridge } from "@/components/app/realtime-bridge";
 import { StoreProvider } from "@/components/app/store";
 import type { CurrentUserView, LinkedTask, NavProject, NavWorkspace } from "@/lib/types";
@@ -21,6 +22,8 @@ export function AppShell({
   shared,
   favorites,
   recents,
+  unread = 0,
+  sound = false,
 }: {
   children: ReactNode;
   user: CurrentUserView;
@@ -28,6 +31,8 @@ export function AppShell({
   shared: NavProject[];
   favorites: NavProject[];
   recents: LinkedTask[];
+  unread?: number;
+  sound?: boolean;
 }) {
   const [drawer, setDrawer] = useState(false);
   const [drawerLoaded, setDrawerLoaded] = useState(false);
@@ -50,36 +55,38 @@ export function AppShell({
 
   return (
     <StoreProvider>
-      <div className="flex h-dvh overflow-hidden">
-        <aside className="border-border bg-bg-subtle hidden w-60 shrink-0 border-r lg:block">
-          <Sidebar
-            user={user}
-            workspaces={workspaces}
-            shared={shared}
-            favorites={favorites}
-            recents={recents}
-          />
-        </aside>
-        {drawerLoaded && (
-          <MobileDrawer
-            open={drawer}
-            onOpenChange={setDrawer}
-            user={user}
-            workspaces={workspaces}
-            shared={shared}
-            favorites={favorites}
-            recents={recents}
-          />
-        )}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <Topbar user={user} onMenu={() => setDrawer(true)} onSearch={() => setPalette(true)} />
-          <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+      <LiveProvider initialUnread={unread} sound={sound}>
+        <div className="flex h-dvh overflow-hidden">
+          <aside className="border-border bg-bg-subtle hidden w-60 shrink-0 border-r lg:block">
+            <Sidebar
+              user={user}
+              workspaces={workspaces}
+              shared={shared}
+              favorites={favorites}
+              recents={recents}
+            />
+          </aside>
+          {drawerLoaded && (
+            <MobileDrawer
+              open={drawer}
+              onOpenChange={setDrawer}
+              user={user}
+              workspaces={workspaces}
+              shared={shared}
+              favorites={favorites}
+              recents={recents}
+            />
+          )}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <Topbar user={user} onMenu={() => setDrawer(true)} onSearch={() => setPalette(true)} />
+            <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+          </div>
         </div>
-      </div>
-      <RealtimeBridge />
-      {paletteLoaded && (
-        <CommandPalette open={palette} onOpenChange={setPalette} workspaces={workspaces} />
-      )}
+        <RealtimeBridge />
+        {paletteLoaded && (
+          <CommandPalette open={palette} onOpenChange={setPalette} workspaces={workspaces} />
+        )}
+      </LiveProvider>
     </StoreProvider>
   );
 }

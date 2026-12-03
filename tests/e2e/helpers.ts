@@ -41,3 +41,9 @@ export function totp(secretBase32: string, at = Date.now()): string {
   const code = ((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).toString();
   return code.padStart(6, "0");
 }
+
+/** Comments and follow-ups load when scrolled into view (§12); bring them in first. */
+export async function showComments(page: import("@playwright/test").Page) {
+  await page.getByRole("heading", { name: "Comments" }).scrollIntoViewIfNeeded();
+  await page.getByRole("region", { name: "Comments" }).waitFor();
+}

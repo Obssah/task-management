@@ -1,9 +1,13 @@
 "use client";
 
+/**
+ * Needs attention (SPEC.md §7.5): what a manager should act on, across the workspaces they
+ * manage and the people who report to them. Approvals are decided here without opening the
+ * task.
+ */
 import {
   BellOff,
   CalendarX,
-  Check,
   CircleCheck,
   Gauge,
   Hourglass,
@@ -12,24 +16,19 @@ import {
   UserX,
   type LucideIcon,
 } from "lucide-react";
-import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { createFollowUpAction } from "@/app/actions/collab";
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Avatar, EmptyState, PageHeader, SampleDataNotice } from "@/components/ui/misc";
-import { taskById, userById } from "@/lib/sample/data";
-import { attention as initial, type AttentionItem, type AttentionKind } from "@/lib/sample/more";
-import { cn } from "@/lib/utils";
+import { Avatar, EmptyState, PageHeader } from "@/components/ui/misc";
+import { ApprovalDecision, describeApproval } from "@/components/tasks/detail/approvals";
+import { initialsOf } from "@/lib/types";
+import { cn, timeAgo } from "@/lib/utils";
+import type { AttentionKind, AttentionPayload, AttentionTask } from "@/server/attention";
 
 /** §7.5 groups, in the order a manager should act on them. */
 const GROUPS: { kind: AttentionKind; title: string; icon: LucideIcon; tone: string }[] = [
-  {
-    kind: "approval",
-    title: "Waiting for your approval",
-    icon: ShieldQuestion,
-    tone: "text-accent-text",
-  },
   { kind: "overdue", title: "Overdue", icon: CalendarX, tone: "text-danger" },
   { kind: "blocked", title: "Blocked", icon: OctagonAlert, tone: "text-danger" },
   { kind: "missed-follow-up", title: "Missed follow-ups", icon: BellOff, tone: "text-warning" },
@@ -38,124 +37,161 @@ const GROUPS: { kind: AttentionKind; title: string; icon: LucideIcon; tone: stri
   { kind: "reassign", title: "Needs reassignment", icon: UserX, tone: "text-fg-muted" },
 ];
 
-export function Attention() {
-  const [items, setItems] = useState(initial);
-  const [changes, setChanges] = useState<AttentionItem | null>(null);
+function GroupHeading({
+  id,
+  icon: Icon,
+  tone,
+  title,
+  count,
+}: {
+  id: string;
+  icon: LucideIcon;
+  tone: string;
+  title: string;
+  count: number;
+}) {
+  return (
+    <h2
+      id={id}
+      className="border-border bg-bg-subtle text-fg-muted flex h-9 items-center gap-2 border-b px-4 text-xs font-medium sm:px-6"
+    >
+      <Icon className={cn("size-4", tone)} aria-hidden />
+      {title}
+      <span className="text-fg-subtle tabular">{count}</span>
+    </h2>
+  );
+}
 
-  const resolve = (item: AttentionItem, message: string) => {
-    setItems((xs) => xs.filter((x) => x.id !== item.id));
-    toast(message, { action: { label: "Undo", onClick: () => setItems((xs) => [item, ...xs]) } });
-  };
+export function Attention({ data }: { data: AttentionPayload }) {
+  const router = useRouter();
+  const total = data.approvals.length + data.items.length;
+  const refresh = () => router.refresh();
 
   return (
     <div>
-      <PageHeader title="Needs attention" meta={`${items.length} items across your team`} />
-      <SampleDataNotice phase="phase 4" />
-      {items.length === 0 ? (
-        <EmptyState icon={<CircleCheck />} title="Nothing needs your attention right now." />
+      <PageHeader
+        title="Needs attention"
+        meta={
+          data.isManager ? `${total} item${total === 1 ? "" : "s"} across your team` : undefined
+        }
+      />
+      {total === 0 ? (
+        <EmptyState
+          icon={<CircleCheck />}
+          title={
+            data.isManager
+              ? "Nothing needs your attention right now."
+              : "This page lists what managers need to act on. Nothing here for you."
+          }
+        />
       ) : (
-        GROUPS.map((g) => {
-          const group = items.filter((i) => i.kind === g.kind);
-          if (group.length === 0) return null;
-          const Icon = g.icon;
-          return (
-            <section key={g.kind} aria-labelledby={`att-${g.kind}`}>
-              <h2
-                id={`att-${g.kind}`}
-                className="border-border bg-bg-subtle text-fg-muted flex h-9 items-center gap-2 border-b px-4 text-xs font-medium sm:px-6"
-              >
-                <Icon className={cn("size-4", g.tone)} aria-hidden />
-                {g.title}
-                <span className="text-fg-subtle tabular">{group.length}</span>
-              </h2>
+        <>
+          {data.approvals.length > 0 && (
+            <section aria-labelledby="att-approval">
+              <GroupHeading
+                id="att-approval"
+                icon={ShieldQuestion}
+                tone="text-accent-text"
+                title="Waiting for your approval"
+                count={data.approvals.length}
+              />
               <ul className="divide-border border-border divide-y border-b">
-                {group.map((item) => {
-                  const task = taskById(item.taskId);
-                  const person = userById(item.personId);
-                  return (
-                    <li
-                      key={item.id}
-                      className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 sm:px-6"
-                    >
-                      <Avatar userId={item.personId} />
-                      <div className="min-w-0 flex-1">
-                        <span className="block truncate text-sm hover:underline">
-                          <span className="text-fg-subtle tabular">{task?.key}</span> {task?.title}
-                        </span>
-                        <p className="text-fg-muted truncate text-xs">
-                          {person?.name} · {item.detail}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 gap-2">
-                        {item.kind === "approval" ? (
-                          <>
-                            <Button size="sm" onClick={() => setChanges(item)}>
-                              Request changes
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              onClick={() => resolve(item, "Approved")}
-                            >
-                              <Check /> Approve
-                            </Button>
-                          </>
-                        ) : item.kind === "missed-follow-up" ? (
-                          <Button
-                            size="sm"
-                            onClick={() => resolve(item, `Reminder sent to ${person?.name}`)}
-                          >
-                            Send reminder
-                          </Button>
-                        ) : item.kind === "reassign" ? (
-                          <Button size="sm" onClick={() => resolve(item, "Reassigned")}>
-                            Reassign
-                          </Button>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => resolve(item, "Marked as seen")}
-                          >
-                            Mark as seen
-                          </Button>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
+                {data.approvals.map((a) => (
+                  <li
+                    key={a.id}
+                    data-testid="attention-approval"
+                    className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 sm:px-6"
+                  >
+                    <Avatar
+                      person={{ id: a.id, name: a.requester, initials: initialsOf(a.requester) }}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <Link
+                        href={`/tasks/${a.taskId}`}
+                        className="block truncate text-sm hover:underline"
+                      >
+                        <span className="text-fg-subtle tabular">{a.taskKey}</span> {a.taskTitle}
+                      </Link>
+                      <p className="text-fg-muted truncate text-xs">
+                        {a.requester} · {describeApproval(a)} · {timeAgo(a.createdAt)}
+                      </p>
+                    </div>
+                    {a.canDecide && <ApprovalDecision approval={a} onDone={refresh} />}
+                  </li>
+                ))}
               </ul>
             </section>
-          );
-        })
+          )}
+          {GROUPS.map((g) => {
+            const group = data.items.filter((i) => i.kind === g.kind);
+            if (group.length === 0) return null;
+            return (
+              <section key={g.kind} aria-labelledby={`att-${g.kind}`}>
+                <GroupHeading
+                  id={`att-${g.kind}`}
+                  icon={g.icon}
+                  tone={g.tone}
+                  title={g.title}
+                  count={group.length}
+                />
+                <ul className="divide-border border-border divide-y border-b">
+                  {group.map((item) => (
+                    <Item key={item.id} item={item} onChanged={refresh} />
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </>
       )}
-
-      <Modal
-        open={!!changes}
-        onOpenChange={(o) => !o && setChanges(null)}
-        title="Request changes"
-        description={`${taskById(changes?.taskId ?? "")?.key ?? ""} goes back to In progress with your comment.`}
-      >
-        <form
-          className="grid gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (changes) resolve(changes, "Changes requested");
-            setChanges(null);
-          }}
-        >
-          <label className="grid gap-1">
-            <span className="text-sm font-medium">What needs to change</span>
-            <Input required placeholder="Be specific so it can be fixed in one pass" />
-          </label>
-          <div className="flex justify-end gap-2">
-            <Button onClick={() => setChanges(null)}>Cancel</Button>
-            <Button type="submit" variant="primary">
-              Send
-            </Button>
-          </div>
-        </form>
-      </Modal>
     </div>
+  );
+}
+
+function Item({ item, onChanged }: { item: AttentionTask; onChanged: () => void }) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 sm:px-6">
+      {item.assignee ? (
+        <Avatar person={{ ...item.assignee, initials: initialsOf(item.assignee.name) }} />
+      ) : (
+        <span
+          className="border-border size-7 shrink-0 rounded-full border border-dashed"
+          aria-hidden
+        />
+      )}
+      <div className="min-w-0 flex-1">
+        <Link href={`/tasks/${item.taskId}`} className="block truncate text-sm hover:underline">
+          <span className="text-fg-subtle tabular">{item.key}</span> {item.title}
+        </Link>
+        <p className="text-fg-muted truncate text-xs">
+          {item.assignee?.name ?? "Unassigned"} · {item.detail}
+        </p>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        {item.kind === "missed-follow-up" && item.assignee ? (
+          <Button
+            size="sm"
+            onClick={async () => {
+              const r = await createFollowUpAction(item.taskId, {
+                assigneeId: item.assignee!.id,
+                onceAt: "now",
+              }).catch(() => null);
+              if (!r?.ok) return toast.error((r && !r.ok && r.error) || "Couldn’t ask. Try again.");
+              toast(`Asked ${item.assignee!.name} again`);
+              onChanged();
+            }}
+          >
+            Ask again
+          </Button>
+        ) : (
+          <Link
+            href={`/tasks/${item.taskId}`}
+            className="border-border-strong bg-bg-elevated hover:bg-bg-hover inline-flex h-7 items-center rounded-md border px-2 text-sm font-medium"
+          >
+            {item.kind === "reassign" ? "Reassign" : "Open"}
+          </Link>
+        )}
+      </div>
+    </li>
   );
 }

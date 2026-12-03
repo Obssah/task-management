@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { validateFieldValue } from "@/lib/domain/custom-fields";
 import { createsCycle, depthOf } from "@/lib/domain/graph";
 import { describeRule, nextOccurrence, parseRule } from "@/lib/domain/recurrence";
-import { docFromText, sanitizeDoc } from "@/lib/domain/rich-text";
+import { docFromText, keepMentions, mentionIds, sanitizeDoc } from "@/lib/domain/rich-text";
 
 describe("recurrence §3.4", () => {
   it("daily", () => {
@@ -161,4 +161,34 @@ describe("parseDuration", () => {
     ["1 hour 15 min", 75],
   ])("%s → %d", (s, n) => expect(parseDuration(s)).toBe(n));
   it.each(["", "soon", "2x", "h"])("rejects %j", (s) => expect(parseDuration(s)).toBeNull());
+});
+
+describe("mentions in rich text (§7.1)", () => {
+  const A = "11111111-1111-4111-8111-111111111111";
+  const B = "22222222-2222-4222-8222-222222222222";
+  const doc = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          { type: "mention", attrs: { id: A, label: "Ana" } },
+          { type: "text", text: " and " },
+          { type: "mention", attrs: { id: B, label: "Ben" } },
+          { type: "mention", attrs: { id: "not-a-uuid", label: "Eve" } },
+          { type: "mention", attrs: { id: A, label: "Ana" } },
+        ],
+      },
+    ],
+  };
+  it("keeps valid mentions, turns broken ones into text, lists people once", () => {
+    const r = sanitizeDoc(doc);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.text).toBe("@Ana and @Ben@Eve@Ana");
+    expect(mentionIds(r.doc)).toEqual([A, B]);
+    const kept = keepMentions(r.doc!, new Set([A]));
+    expect(mentionIds(kept)).toEqual([A]);
+    expect(JSON.stringify(kept)).toContain('"text":"@Ben"');
+    expect(mentionIds(null)).toEqual([]);
+  });
 });

@@ -5,6 +5,7 @@ import { Redis } from "ioredis";
 import { Server } from "socket.io";
 import { canSeeTask, canSeeWorkspace, isUuid } from "./access";
 import { EVENTS_CHANNEL, type RealtimePayload } from "./outbox-relay";
+import { setTabFocus } from "./notifications/focus";
 import { verifyRealtimeToken } from "./realtime-token";
 
 export interface RealtimeOptions {
@@ -93,6 +94,14 @@ export async function createRealtimeServer(
         reply(false);
       }
     });
+    // §8.2: tabs say when they gain or lose focus (and repeat it while focused), so the
+    // worker knows whether to push. The entry expires if the tab vanishes.
+    socket.on("focus", (focused: unknown) => {
+      void setTabFocus(pub, userId, socket.id, focused === true).catch(() => {});
+    });
+    socket.on("disconnect", () => {
+      void setTabFocus(pub, userId, socket.id, false).catch(() => {});
+    });
     socket.on("unsubscribe", async (channel: unknown) => {
       if (typeof channel !== "string") return;
       for (const r of socket.rooms)
@@ -140,6 +149,17 @@ export async function createRealtimeServer(
           taskIds: e.notice.taskIds,
         });
       }
+      return;
+    }
+    if (e.notification) {
+      // Content only to the recipient's own room, after the worker's permission re-check.
+      for (const userId of e.recipients)
+        io.to(rooms.user(userId)).emit("notification", e.notification);
+      return;
+    }
+    if (e.read) {
+      for (const userId of e.recipients)
+        io.to(rooms.user(userId)).emit("notifications-read", e.read);
       return;
     }
     const summary = {

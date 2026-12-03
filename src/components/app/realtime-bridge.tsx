@@ -4,13 +4,18 @@
  * Live connection to the realtime gateway (SPEC.md §2.4, §8). Connects after the page is idle,
  * so it never weighs on first load, and asks for a fresh token on every (re)connect.
  *
- * Today it handles one message: access removed. The page that was showing restricted content
- * is replaced at once and the person is taken home. From phase 4 it also carries live updates.
+ * - access removed: the page that was showing restricted content is replaced at once and the
+ *   person is taken home;
+ * - notifications and read-state changes, handed to the in-app notification layer;
+ * - task events (ids only), re-broadcast in the page for open views;
+ * - focus: the tab reports when it is focused (and repeats it while it is), so the worker
+ *   pushes to devices only when no tab is in front of the person (§8.2).
  */
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/dialog";
+import { TASK_EVENT, useLive, type LiveNotification } from "./live";
 
 async function fetchToken(): Promise<{ token: string; url: string } | null> {
   try {
@@ -27,9 +32,16 @@ async function fetchToken(): Promise<{ token: string; url: string } | null> {
 export function RealtimeBridge() {
   const router = useRouter();
   const [revoked, setRevoked] = useState(false);
+  const live = useLive();
+  const liveRef = useRef(live);
+  useEffect(() => {
+    liveRef.current = live;
+  });
 
   useEffect(() => {
     let socket: { disconnect: () => void } | null = null;
+    let heartbeat: number | undefined;
+    const offs: (() => void)[] = [];
     let cancelled = false;
     const start = async () => {
       const first = await fetchToken();
@@ -54,6 +66,35 @@ export function RealtimeBridge() {
         router.replace("/my-tasks");
         router.refresh();
       });
+      s.on("notification", (n: LiveNotification) => liveRef.current?.receive(n));
+      s.on("notifications-read", () => liveRef.current?.refreshUnread());
+      s.on("event", (e: unknown) =>
+        window.dispatchEvent(new CustomEvent(TASK_EVENT, { detail: e })),
+      );
+
+      // Focus reporting with a heartbeat shorter than the server-side expiry.
+      const report = () =>
+        s.emit("focus", document.visibilityState === "visible" && document.hasFocus());
+      s.on("connect", () => {
+        // Lets tests (and support) see that the live connection is up.
+        document.documentElement.dataset.realtime = "connected";
+        report();
+      });
+      s.on("disconnect", () => {
+        document.documentElement.dataset.realtime = "disconnected";
+      });
+      const onFocus = () => report();
+      window.addEventListener("focus", onFocus);
+      window.addEventListener("blur", onFocus);
+      document.addEventListener("visibilitychange", onFocus);
+      offs.push(() => {
+        window.removeEventListener("focus", onFocus);
+        window.removeEventListener("blur", onFocus);
+        document.removeEventListener("visibilitychange", onFocus);
+      });
+      heartbeat = window.setInterval(() => {
+        if (document.hasFocus()) report();
+      }, 30_000);
       socket = s;
     };
     const idle = (cb: () => void) => {
@@ -65,6 +106,8 @@ export function RealtimeBridge() {
     return () => {
       cancelled = true;
       window.clearTimeout(handle);
+      window.clearInterval(heartbeat);
+      offs.forEach((f) => f());
       socket?.disconnect();
     };
   }, [router]);

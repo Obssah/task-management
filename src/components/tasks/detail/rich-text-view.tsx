@@ -71,6 +71,16 @@ function render(n: Node, key: string): ReactNode {
       return <hr key={key} />;
     case "hardBreak":
       return <br key={key} />;
+    case "mention":
+      return (
+        <span
+          key={key}
+          className="text-accent-text font-medium"
+          data-mention={String(n.attrs?.id ?? "")}
+        >
+          @{String(n.attrs?.label ?? "")}
+        </span>
+      );
     case "text": {
       let el: ReactNode = n.text ?? "";
       for (const m of n.marks ?? []) {

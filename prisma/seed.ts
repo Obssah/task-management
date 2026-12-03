@@ -8,7 +8,7 @@
  *
  * All demo users share the password in DEMO_PASSWORD. Refuses to run in production.
  */
-import { PrismaClient, type Priority } from "@prisma/client";
+import { PrismaClient, type Prisma, type Priority } from "@prisma/client";
 import { hashPassword } from "../src/server/passwords";
 import { createDefaultWorkflow } from "../src/server/workflow";
 
@@ -234,6 +234,15 @@ async function reset() {
   const org = DEMO_ORG_ID;
   // Children first. The audit log is append-only and the demo org writes none during seeding.
   await prisma.timeEntry.deleteMany({ where: { orgId: org } });
+  // Collaboration (phase 4): no foreign keys to users, so cleared by organization.
+  await prisma.notification.deleteMany({ where: { orgId: org } });
+  await prisma.notificationSettings.deleteMany({ where: { orgId: org } });
+  await prisma.orgNotificationDefault.deleteMany({ where: { orgId: org } });
+  await prisma.pushSubscription.deleteMany({ where: { orgId: org } });
+  await prisma.approval.deleteMany({ where: { orgId: org } });
+  await prisma.followUp.deleteMany({ where: { orgId: org } });
+  await prisma.comment.updateMany({ where: { orgId: org }, data: { parentId: null } });
+  await prisma.comment.deleteMany({ where: { orgId: org } });
   await prisma.taskAssignee.deleteMany({ where: { orgId: org } });
   await prisma.favorite.deleteMany({ where: { orgId: org } });
   await prisma.recentTask.deleteMany({ where: { orgId: org } });
@@ -342,6 +351,7 @@ async function main() {
         data: { orgId: DEMO_ORG_ID, projectId: projectIds.MOB!.id, userId: ids.guest },
       });
 
+      const taskIds: Record<string, string> = {};
       for (const t of TASKS) {
         const p = projectIds[t.project]!;
         const task = await tx.task.create({
@@ -360,6 +370,7 @@ async function main() {
             assignees: { create: t.assignees.map((a) => ({ orgId: DEMO_ORG_ID, userId: ids[a] })) },
           },
         });
+        taskIds[`${t.project}-${t.number}`] = task.id;
         if (t.loggedMin > 0) {
           const end = new Date("2026-12-01T12:00:00Z");
           await tx.timeEntry.create({
@@ -375,6 +386,7 @@ async function main() {
           });
         }
       }
+      await seedCollaboration(tx, ids, taskIds, (k) => projectIds[k]!.workspaceId);
       for (const [key, p] of Object.entries(projectIds)) {
         const max = Math.max(0, ...TASKS.filter((t) => t.project === key).map((t) => t.number));
         await tx.project.update({ where: { id: p.id }, data: { nextNumber: max + 1 } });
@@ -383,6 +395,168 @@ async function main() {
     { timeout: 30_000 },
   );
   console.log(`Seed applied. Demo users sign in with password "${DEMO_PASSWORD}".`);
+}
+
+/**
+ * Phase 4 collaboration data: a thread with a mention, a private manager note the assignee
+ * never sees, a manager note visible to the assignee, inbox items, a scheduled follow-up (not
+ * yet sent, so no popup blocks a demo sign-in) and a pending estimate-change approval.
+ */
+async function seedCollaboration(
+  tx: Prisma.TransactionClient,
+  ids: Record<UserKey, string>,
+  taskIds: Record<string, string>,
+  workspaceOf: (projectKey: string) => string,
+) {
+  const org = DEMO_ORG_ID;
+  const at = (iso: string) => new Date(iso);
+  const text = (...parts: (string | { mention: UserKey; label: string })[]) => {
+    const content = parts.map((p) =>
+      typeof p === "string"
+        ? { type: "text", text: p }
+        : { type: "mention", attrs: { id: ids[p.mention], label: p.label } },
+    );
+    const plain = parts.map((p) => (typeof p === "string" ? p : `@${p.label}`)).join("");
+    return {
+      body: { type: "doc", content: [{ type: "paragraph", content }] },
+      bodyText: `${plain}\n`,
+    };
+  };
+  const web101 = taskIds["WEB-101"]!;
+  const web102 = taskIds["WEB-102"]!;
+  const product = workspaceOf("WEB");
+
+  const root = await tx.comment.create({
+    data: {
+      orgId: org,
+      taskId: web101,
+      authorId: ids.abebe,
+      ...text(
+        "Layout is in. ",
+        { mention: "sara", label: "Sara Tesfaye" },
+        " can you check the spacing tokens?",
+      ),
+      mentionIds: [ids.sara],
+      createdAt: at("2026-12-02T08:10:00Z"),
+    },
+  });
+  await tx.comment.create({
+    data: {
+      orgId: org,
+      taskId: web101,
+      parentId: root.id,
+      authorId: ids.sara,
+      ...text("Looks right. Two nits in the header, otherwise good to go."),
+      createdAt: at("2026-12-02T09:02:00Z"),
+    },
+  });
+  await tx.commentReaction.create({
+    data: { orgId: org, commentId: root.id, userId: ids.sara, emoji: "👍" },
+  });
+  // Private manager note on Daniel's task: Daniel (the assignee) never sees it.
+  await tx.comment.create({
+    data: {
+      orgId: org,
+      taskId: web102,
+      authorId: ids.sara,
+      kind: "MANAGER",
+      visibility: "PRIVATE",
+      ...text("First drag-and-drop work for Daniel. Pair him with Abebe if it slips past Friday."),
+      createdAt: at("2026-12-02T10:00:00Z"),
+    },
+  });
+  await tx.comment.create({
+    data: {
+      orgId: org,
+      taskId: web102,
+      authorId: ids.sara,
+      kind: "MANAGER",
+      visibility: "EVERYONE",
+      ...text("Keyboard moves are part of done for this one."),
+      createdAt: at("2026-12-02T10:05:00Z"),
+    },
+  });
+
+  await tx.notification.createMany({
+    data: [
+      {
+        orgId: org,
+        userId: ids.sara,
+        kind: "mention",
+        workspaceId: product,
+        taskId: web101,
+        commentId: root.id,
+        actorId: ids.abebe,
+        title: "Abebe Kebede mentioned you on WEB-101",
+        body: "Layout is in. @Sara Tesfaye can you check the spacing tokens?",
+        url: `/tasks/${web101}`,
+        createdAt: at("2026-12-02T08:10:00Z"),
+        updatedAt: at("2026-12-02T08:10:00Z"),
+      },
+      {
+        orgId: org,
+        userId: ids.daniel,
+        kind: "assignment",
+        workspaceId: product,
+        taskId: web102,
+        actorId: ids.abebe,
+        title: "Abebe Kebede assigned you WEB-102",
+        body: "Board view drag and drop between columns",
+        url: `/tasks/${web102}`,
+        readAt: at("2026-12-01T09:00:00Z"),
+        createdAt: at("2026-12-01T08:30:00Z"),
+        updatedAt: at("2026-12-01T08:30:00Z"),
+      },
+    ],
+  });
+
+  // Weekday 10:00 follow-up from Sara to Daniel; the first ask is in the future.
+  await tx.followUp.create({
+    data: {
+      orgId: org,
+      taskId: web102,
+      requesterId: ids.sara,
+      assigneeId: ids.daniel,
+      recurTimeMin: 600,
+      recurDays: [1, 2, 3, 4, 5],
+      windowMin: 240,
+      note: "Where are you on keyboard moves?",
+      nextAt: at("2027-01-04T07:00:00Z"),
+    },
+  });
+
+  // Daniel asks to raise his estimate after logging time; Sara (workspace manager and his
+  // reporting manager) decides.
+  const approval = await tx.approval.create({
+    data: {
+      orgId: org,
+      workspaceId: product,
+      taskId: web102,
+      kind: "ESTIMATE_CHANGE",
+      requesterId: ids.daniel,
+      approverIds: [ids.sara],
+      payload: { from: 360, to: 480 },
+      note: "Keyboard moves need their own pass.",
+      createdAt: at("2026-12-02T11:00:00Z"),
+    },
+  });
+  await tx.notification.create({
+    data: {
+      orgId: org,
+      userId: ids.sara,
+      kind: "approval_requested",
+      priority: "URGENT",
+      workspaceId: product,
+      taskId: web102,
+      approvalId: approval.id,
+      actorId: ids.daniel,
+      title: "Approval needed: Daniel Haile asked to change the estimate",
+      body: "WEB-102",
+      url: `/attention#approval-${approval.id}`,
+      createdAt: at("2026-12-02T11:00:00Z"),
+      updatedAt: at("2026-12-02T11:00:00Z"),
+    },
+  });
 }
 
 main()

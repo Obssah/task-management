@@ -94,6 +94,8 @@ enum FavoriteKind {
 
 enum OutboxStatus {
   PENDING
+  /// Claimed by a worker; returned to PENDING if not finished within 5 minutes.
+  PROCESSING
   SENT
   FAILED
 }
@@ -108,6 +110,8 @@ model Organization {
   require2faRoles      OrgRole[] @default([]) @map("require_2fa_roles")
   /// §1.4: members of restricted workspaces must use 2FA.
   require2faRestricted Boolean   @default(true) @map("require_2fa_restricted")
+  /// §7.4: pending approvals remind after this many days and escalate after twice as many.
+  approvalReminderDays Int       @default(2) @map("approval_reminder_days")
   createdAt            DateTime  @default(now()) @map("created_at")
 
   users       User[]
@@ -295,6 +299,9 @@ model Task {
   relatedFrom TaskRelation[]   @relation("RelatedA")
   relatedTo   TaskRelation[]   @relation("RelatedB")
   fieldValues TaskFieldValue[]
+  comments    Comment[]
+  followUps   FollowUp[]
+  approvals   Approval[]
 
   @@unique([projectId, number])
   @@index([searchVector], type: Gin)
@@ -372,6 +379,7 @@ model Outbox {
   lastError   String?      @map("last_error")
   createdAt   DateTime     @default(now()) @map("created_at")
   processedAt DateTime?    @map("processed_at")
+  claimedAt   DateTime?    @map("claimed_at")
 
   @@index([status, createdAt])
   @@map("outbox")
@@ -677,4 +685,315 @@ model RecentTask {
   @@id([userId, taskId])
   @@index([userId, visitedAt])
   @@map("recent_tasks")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4: collaboration (SPEC.md §7, §8)
+
+enum CommentKind {
+  REGULAR
+  MANAGER
+}
+
+enum CommentVisibility {
+  /// Regular comments, and manager comments marked "Visible to assignee".
+  EVERYONE
+  /// §7.2: author, workspace managers, assignees' reporting managers, Admins with access;
+  /// never the task's assignees.
+  PRIVATE
+}
+
+/// §7.1 threaded, rich text, mentions, reactions, edit history, resolve.
+model Comment {
+  id           String                   @id @default(uuid()) @db.Uuid
+  orgId        String                   @map("org_id") @db.Uuid
+  taskId       String                   @map("task_id") @db.Uuid
+  /// Replies point at the thread's first comment (one level of threading).
+  parentId     String?                  @map("parent_id") @db.Uuid
+  authorId     String                   @map("author_id") @db.Uuid
+  kind         CommentKind              @default(REGULAR)
+  visibility   CommentVisibility        @default(EVERYONE)
+  body         Json
+  bodyText     String                   @map("body_text")
+  /// Users mentioned and notified (workspace members who could see the comment).
+  mentionIds   String[]                 @default([]) @map("mention_ids") @db.Uuid
+  editedAt     DateTime?                @map("edited_at")
+  resolvedAt   DateTime?                @map("resolved_at")
+  resolvedById String?                  @map("resolved_by_id") @db.Uuid
+  deletedAt    DateTime?                @map("deleted_at")
+  createdAt    DateTime                 @default(now()) @map("created_at")
+  /// Generated column (see migration); used by search with the same visibility filter.
+  searchVector Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, COALESCE(body_text, ''::text))")) @map("search_vector")
+
+  task      Task              @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  parent    Comment?          @relation("Thread", fields: [parentId], references: [id])
+  replies   Comment[]         @relation("Thread")
+  reactions CommentReaction[]
+  revisions CommentRevision[]
+
+  @@index([taskId, createdAt])
+  @@index([parentId])
+  @@index([searchVector], type: Gin)
+  @@map("comments")
+}
+
+model CommentRevision {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  commentId String   @map("comment_id") @db.Uuid
+  body      Json
+  bodyText  String   @map("body_text")
+  /// When this version was replaced.
+  createdAt DateTime @default(now()) @map("created_at")
+
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@index([commentId, createdAt])
+  @@map("comment_revisions")
+}
+
+model CommentReaction {
+  orgId     String   @map("org_id") @db.Uuid
+  commentId String   @map("comment_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  emoji     String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@id([commentId, userId, emoji])
+  @@map("comment_reactions")
+}
+
+enum NotificationPriority {
+  URGENT
+  NORMAL
+  LOW
+}
+
+enum DigestFrequency {
+  NONE
+  DAILY
+  WEEKLY
+}
+
+/// §8.1 in-app inbox. One row per person; several events on one task within 2 minutes
+/// collapse into one row (count > 1).
+model Notification {
+  id                String               @id @default(uuid()) @db.Uuid
+  orgId             String               @map("org_id") @db.Uuid
+  userId            String               @map("user_id") @db.Uuid
+  /// Trigger, e.g. "mention", "comment", "assignment" (src/lib/domain/notifications.ts).
+  kind              String
+  priority          NotificationPriority @default(NORMAL)
+  workspaceId       String?              @map("workspace_id") @db.Uuid
+  taskId            String?              @map("task_id") @db.Uuid
+  /// Set for comment notifications so the inbox re-checks comment visibility (§7.2).
+  commentId         String?              @map("comment_id") @db.Uuid
+  followUpRequestId String?              @map("follow_up_request_id") @db.Uuid
+  approvalId        String?              @map("approval_id") @db.Uuid
+  actorId           String?              @map("actor_id") @db.Uuid
+  title             String
+  body              String               @default("")
+  url               String
+  count             Int                  @default(1)
+  readAt            DateTime?            @map("read_at")
+  snoozedUntil      DateTime?            @map("snoozed_until")
+  emailedAt         DateTime?            @map("emailed_at")
+  pushedAt          DateTime?            @map("pushed_at")
+  createdAt         DateTime             @default(now()) @map("created_at")
+  updatedAt         DateTime             @default(now()) @updatedAt @map("updated_at")
+
+  deliveries NotificationDelivery[]
+
+  @@index([userId, readAt, updatedAt])
+  @@index([userId, taskId, updatedAt])
+  @@index([priority, readAt, emailedAt])
+  @@map("notifications")
+}
+
+/// §8.1 delivery log: one row per channel attempt.
+model NotificationDelivery {
+  id             String   @id @default(uuid()) @db.Uuid
+  orgId          String   @map("org_id") @db.Uuid
+  notificationId String   @map("notification_id") @db.Uuid
+  /// "inbox" | "realtime" | "push" | "email" | "digest"
+  channel        String
+  /// "sent" | "skipped" | "failed"
+  status         String
+  detail         String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([notificationId])
+  @@map("notification_deliveries")
+}
+
+/// §8.1 preferences per person. `channels` maps trigger → { push, email }; missing triggers
+/// use the org default. The inbox always gets every notification.
+model NotificationSettings {
+  userId        String          @id @map("user_id") @db.Uuid
+  orgId         String          @map("org_id") @db.Uuid
+  channels      Json            @default("{}")
+  /// Minutes after midnight in the person's timezone; null = no quiet hours.
+  quietStartMin Int?            @map("quiet_start_min")
+  quietEndMin   Int?            @map("quiet_end_min")
+  digest        DigestFrequency @default(NONE)
+  sound         Boolean         @default(false)
+  /// Working time, used to defer follow-ups (§14). Days: 0 = Sunday.
+  workDays      Int[]           @default([1, 2, 3, 4, 5]) @map("work_days")
+  workStartMin  Int             @default(540) @map("work_start_min")
+  workEndMin    Int             @default(1050) @map("work_end_min")
+  /// Leave: follow-ups due before this wait until the next working time after it.
+  awayUntil     DateTime?       @map("away_until")
+  lastDigestAt  DateTime?       @map("last_digest_at")
+  updatedAt     DateTime        @default(now()) @updatedAt @map("updated_at")
+
+  @@map("notification_settings")
+}
+
+/// §8.1 org defaults per trigger and which triggers are mandatory.
+model OrgNotificationDefault {
+  orgId     String  @map("org_id") @db.Uuid
+  kind      String
+  push      Boolean @default(true)
+  email     Boolean @default(false)
+  mandatory Boolean @default(false)
+
+  @@id([orgId, kind])
+  @@map("org_notification_defaults")
+}
+
+/// §8.2 Web Push subscriptions; expired ones are removed.
+model PushSubscription {
+  id            String    @id @default(uuid()) @db.Uuid
+  orgId         String    @map("org_id") @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  endpoint      String    @unique
+  p256dh        String
+  auth          String
+  userAgent     String?   @map("user_agent")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  lastSuccessAt DateTime? @map("last_success_at")
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+enum FollowUpState {
+  SCHEDULED
+  SENT
+  RESPONDED
+  MISSED
+  RESPONDED_LATE
+  CANCELLED
+}
+
+/// §7.3 a manager's follow-up on a task: one-off or recurring, in the assignee's timezone.
+model FollowUp {
+  id                String    @id @default(uuid()) @db.Uuid
+  orgId             String    @map("org_id") @db.Uuid
+  taskId            String    @map("task_id") @db.Uuid
+  requesterId       String    @map("requester_id") @db.Uuid
+  assigneeId        String    @map("assignee_id") @db.Uuid
+  /// One-off: when to ask. Recurring: null.
+  onceAt            DateTime? @map("once_at")
+  /// Recurring: local time of day (minutes) and weekdays (0 = Sunday), in the assignee's timezone.
+  recurTimeMin      Int?      @map("recur_time_min")
+  recurDays         Int[]     @default([]) @map("recur_days")
+  /// Response window in working minutes (default 4 working hours).
+  windowMin         Int       @default(240) @map("window_min")
+  note              String?
+  nextAt            DateTime? @map("next_at")
+  consecutiveMisses Int       @default(0) @map("consecutive_misses")
+  cancelledAt       DateTime? @map("cancelled_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  task     Task              @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  requests FollowUpRequest[]
+
+  @@index([nextAt])
+  @@index([taskId])
+  @@map("follow_ups")
+}
+
+/// One ask. States: Scheduled → Sent → Responded | Missed; Missed → Responded late;
+/// any → Cancelled.
+model FollowUpRequest {
+  id            String        @id @default(uuid()) @db.Uuid
+  orgId         String        @map("org_id") @db.Uuid
+  followUpId    String        @map("follow_up_id") @db.Uuid
+  assigneeId    String        @map("assignee_id") @db.Uuid
+  state         FollowUpState @default(SCHEDULED)
+  dueAt         DateTime      @map("due_at")
+  sentAt        DateTime?     @map("sent_at")
+  respondBy     DateTime?     @map("respond_by")
+  respondedAt   DateTime?     @map("responded_at")
+  progress      Int?
+  notes         String?
+  blockers      String?
+  escalatedToId String?       @map("escalated_to_id") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at")
+
+  followUp FollowUp @relation(fields: [followUpId], references: [id], onDelete: Cascade)
+
+  @@index([state, dueAt])
+  @@index([state, respondBy])
+  @@index([assigneeId, state])
+  @@map("follow_up_requests")
+}
+
+enum ApprovalKind {
+  TASK_COMPLETION
+  ESTIMATE_CHANGE
+  MANUAL_TIME
+  TIMESHEET
+}
+
+enum ApprovalState {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// §7.4. Nobody approves their own request; approvers widen one level at each escalation.
+model Approval {
+  id              String        @id @default(uuid()) @db.Uuid
+  orgId           String        @map("org_id") @db.Uuid
+  workspaceId     String?       @map("workspace_id") @db.Uuid
+  taskId          String?       @map("task_id") @db.Uuid
+  kind            ApprovalKind
+  state           ApprovalState @default(PENDING)
+  requesterId     String        @map("requester_id") @db.Uuid
+  /// Anyone listed may decide. Never the requester (or, for completion, an assignee).
+  approverIds     String[]      @map("approver_ids") @db.Uuid
+  level           Int           @default(0)
+  payload         Json          @default("{}")
+  note            String?
+  decidedById     String?       @map("decided_by_id") @db.Uuid
+  decisionComment String?       @map("decision_comment")
+  decidedAt       DateTime?     @map("decided_at")
+  remindedAt      DateTime?     @map("reminded_at")
+  escalatedAt     DateTime?     @map("escalated_at")
+  createdAt       DateTime      @default(now()) @map("created_at")
+
+  task Task? @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([state, createdAt])
+  @@index([taskId, state])
+  @@map("approvals")
+}
+
+/// §8.1 due-soon (24h, 1h) and overdue reminders, sent once per due date. Changing the due
+/// date re-arms them because the due date is part of the key.
+model TaskReminder {
+  taskId    String   @map("task_id") @db.Uuid
+  kind      String
+  dueAt     DateTime @map("due_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@id([taskId, kind, dueAt])
+  @@map("task_reminders")
 }

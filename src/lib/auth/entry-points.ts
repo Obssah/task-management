@@ -36,10 +36,20 @@ export const ENTRY_POINTS: Record<string, Guard> = {
   "src/app/actions/tasks.ts": {
     policy: "service: taskWhere(actor) + can(task.edit|task.create|workspace.manage) per call",
   },
-  "src/app/(app)/inbox/page.tsx": "sample-data",
+  "src/app/actions/collab.ts": {
+    policy:
+      "service: taskWhere + commentWhere(actor) + can(task.comment|writeManagerComment|manageFollowUps); inbox rows re-checked; approvals: approverIds, never requester",
+  },
+  "src/app/api/push/route.ts": "session",
+  "src/app/(app)/inbox/page.tsx": {
+    policy: "own notifications, each re-checked (taskWhere, commentWhere)",
+  },
+  "src/app/(app)/settings/notifications/page.tsx": "session",
   "src/app/(app)/gallery/page.tsx": "sample-data",
   "src/app/(app)/timesheet/page.tsx": "sample-data",
-  "src/app/(app)/attention/page.tsx": "sample-data",
+  "src/app/(app)/attention/page.tsx": {
+    policy: "taskWhere(actor) ∩ (managed workspaces ∪ reports' tasks); approvals waiting on self",
+  },
   "src/app/(app)/dashboard/page.tsx": "sample-data",
   "src/app/(app)/admin/page.tsx": {
     policy: "orgRole ADMIN | SUPER_ADMIN else 404; workspaceWhere(actor) unless Super Admin",

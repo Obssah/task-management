@@ -2,7 +2,19 @@ import { createServer } from "node:http";
 import { PrismaClient } from "@prisma/client";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
+import { runApprovalEscalations } from "../src/server/approvals";
+import { runFollowUps } from "../src/server/follow-ups";
+import { mailer } from "../src/server/mailer";
+import {
+  deliverNotification,
+  emailUnreadUrgent,
+  sendDigests,
+  type DeliveryDeps,
+} from "../src/server/notifications/deliver";
+import type { NotifyPayload } from "../src/server/notifications/enqueue";
+import { createWebPushSender } from "../src/server/notifications/push";
 import { relayOnce } from "../src/server/outbox-relay";
+import { runDueReminders } from "../src/server/reminders";
 import { purgeTrash, runScheduledRecurrences } from "../src/server/tasks/service";
 
 async function main() {
@@ -13,12 +25,21 @@ async function main() {
   const retentionDays = Number(process.env.AUDIT_RETENTION_DAYS ?? 3650);
   let stopping = false;
   let lastRelayOk = Date.now();
+  const delivery: DeliveryDeps = {
+    prisma,
+    redis,
+    push: createWebPushSender(),
+    mailer,
+    appUrl: process.env.APP_URL ?? "http://localhost:3000",
+  };
+  const deliver = (orgId: string, payload: unknown) =>
+    deliverNotification(delivery, orgId, payload as NotifyPayload);
 
   // Outbox relay loop (SPEC.md §8.1).
   async function relayLoop() {
     while (!stopping) {
       try {
-        const n = await relayOnce(prisma, redis);
+        const n = await relayOnce(prisma, redis, 100, { deliver });
         lastRelayOk = Date.now();
         if (n === 0) await new Promise((r) => setTimeout(r, 500));
       } catch (err) {
@@ -40,6 +61,9 @@ async function main() {
   // §3.4 recurring tasks created on schedule; §3.3 Trash emptied after 30 days.
   await queue.upsertJobScheduler("recurrences", { every: 60_000 }, { name: "recurrences" });
   await queue.upsertJobScheduler("trash-purge", { pattern: "45 3 * * *" }, { name: "trash-purge" });
+  // §7.3 follow-ups, §7.4 approval reminders/escalation, §8.1 due reminders, §8.2 urgent
+  // email fallback, §8.1 digests. Each is idempotent, so a repeated run does no harm.
+  await queue.upsertJobScheduler("collaboration", { every: 60_000 }, { name: "collaboration" });
 
   const worker = new Worker(
     "system",
@@ -65,6 +89,16 @@ async function main() {
       }
       if (job.name === "recurrences") return { created: await runScheduledRecurrences() };
       if (job.name === "trash-purge") return { purged: await purgeTrash() };
+      if (job.name === "collaboration") {
+        const now = new Date();
+        return {
+          followUps: await runFollowUps(now, prisma),
+          approvals: await runApprovalEscalations(now, prisma),
+          reminders: await runDueReminders(now, prisma),
+          urgentEmails: await emailUnreadUrgent({ ...delivery, now: () => now }),
+          digests: await sendDigests({ ...delivery, now: () => now }),
+        };
+      }
       throw new Error(`unknown job ${job.name}`);
     },
     { connection },

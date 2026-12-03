@@ -12,6 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { io as connect, type Socket } from "socket.io-client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { RichTextView } from "@/components/tasks/detail/rich-text-view";
+import { deviceMessage } from "@/lib/domain/notifications";
 import { listAuditLog } from "@/server/audit-log";
 import { allowedRecipients } from "@/server/outbox-relay";
 import {
@@ -322,16 +323,23 @@ describe("§2.2 surfaces that are not per-person", () => {
       assigneeIds: [peer.id],
     });
     expect(created.ok).toBe(true);
-    const rows = await prisma.outbox.findMany({ where: { orgId: fx.orgId } });
+    // Live realtime events: ids only. (Notification rows carry a title for the person's own
+    // inbox and are checked again at send time; on devices they are content-free, below.)
+    const rows = await prisma.outbox.findMany({ where: { orgId: fx.orgId, topic: "realtime" } });
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.some((r) => JSON.stringify(r.payload).includes(SECRET_WORD))).toBe(false);
   });
 
-  it.todo("attachments: no signed URL issued (attachments arrive in phase 4)");
-  it.todo(
-    "notifications, emails, digests and push: never sent to non-members; content-free for restricted workspaces (phase 4)",
-  );
-  it.todo("presence is not broadcast outside the workspace (phase 4, with presence)");
+  it.todo("attachments: no signed URL issued (attachments wait for the storage provider, D30)");
+  it("push, email and digests about a restricted workspace are content-free", () => {
+    const msg = deviceMessage(
+      { title: `Acquisition ${SECRET_WORD}`, body: SECRET_WORD, url: "/tasks/x" },
+      true,
+    );
+    expect(JSON.stringify(msg)).not.toContain(SECRET_WORD);
+    expect(msg.title).toBe("You have an update");
+  });
+  it.todo("presence is not broadcast outside the workspace (when presence is built)");
   it.todo(
     "reports, KPIs, dashboards, counts and badges exclude it; time shows as “Restricted work” (§2.3) (phases 5 and 7)",
   );

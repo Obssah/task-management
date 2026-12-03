@@ -61,17 +61,6 @@ test.describe("core flows (signed in as Admin)", () => {
     await expect(page.getByText("No timer running")).toBeVisible();
   });
 
-  test("mandatory follow-up popup cannot be dismissed with Escape", async ({ page }) => {
-    await page.goto("/inbox");
-    await page.getByRole("button", { name: "Preview follow-up popup" }).click();
-    const dialog = page.getByRole("dialog", { name: /asked for an update/ });
-    await page.keyboard.press("Escape");
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole("textbox").first().fill("Panel layout done");
-    await dialog.getByRole("button", { name: "Send update" }).click();
-    await expect(dialog).toBeHidden();
-  });
-
   test("restricted content is a 404 identical to a missing page, even for an Admin (§2.2)", async ({
     page,
   }) => {

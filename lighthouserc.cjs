@@ -39,20 +39,14 @@ module.exports = {
             ],
             // TBT is a noisy lab proxy for INP (§12 target: INP < 200 ms). Fail at 400 ms so a
             // real regression breaks the build but runner noise does not (DECISIONS D11).
-            "total-blocking-time": [
-              "error",
-              { maxNumericValue: 400, aggregationMethod: "median" },
-            ],
+            "total-blocking-time": ["error", { maxNumericValue: 400, aggregationMethod: "median" }],
             "categories:accessibility": ["error", { minScore: 0.95 }],
           },
         },
         {
           matchingUrlPattern: ".*",
           assertions: {
-            "total-blocking-time": [
-              "warn",
-              { maxNumericValue: 200, aggregationMethod: "median" },
-            ],
+            "total-blocking-time": ["warn", { maxNumericValue: 200, aggregationMethod: "median" }],
           },
         },
       ],

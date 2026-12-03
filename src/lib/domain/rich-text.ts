@@ -24,10 +24,12 @@ const BLOCKS = new Set([
   "blockquote",
   "horizontalRule",
   "hardBreak",
+  "mention",
   "text",
 ]);
 const MARKS = new Set(["bold", "italic", "strike", "code", "underline", "link"]);
 const MAX_BYTES = 200_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_DEPTH = 20;
 
 function safeHref(href: unknown): string | null {
@@ -52,6 +54,11 @@ function cleanAttrs(
     return { level: level >= 1 && level <= 3 ? level : 2 };
   }
   if (type === "taskItem") return { checked: attrs.checked === true };
+  if (type === "mention") {
+    const id = typeof attrs.id === "string" && UUID.test(attrs.id) ? attrs.id : null;
+    const label = typeof attrs.label === "string" ? attrs.label.slice(0, 80) : "";
+    return id && label ? { id, label } : undefined;
+  }
   if (type === "orderedList") {
     const start = Number(attrs.start);
     return Number.isInteger(start) && start > 0 && start < 100_000 ? { start } : undefined;
@@ -84,6 +91,15 @@ function clean(node: unknown, depth: number): DocNode | null {
       .filter((m): m is NonNullable<typeof m> => m !== null);
     return { type: "text", text: n.text, ...(marks.length ? { marks } : {}) };
   }
+  if (n.type === "mention") {
+    const a = cleanAttrs("mention", n.attrs);
+    // A mention without a valid person is just text (§7.1).
+    if (!a) {
+      const label = typeof n.attrs?.label === "string" ? n.attrs.label.slice(0, 80) : "";
+      return label ? { type: "text", text: `@${label}` } : null;
+    }
+    return { type: "mention", attrs: a };
+  }
   const out: DocNode = { type: n.type };
   const attrs = cleanAttrs(n.type, n.attrs);
   if (attrs) out.attrs = attrs;
@@ -97,6 +113,7 @@ function clean(node: unknown, depth: number): DocNode | null {
 function textOf(node: DocNode): string {
   if (node.type === "text") return node.text ?? "";
   if (node.type === "hardBreak") return "\n";
+  if (node.type === "mention") return `@${String(node.attrs?.label ?? "")}`;
   const inner = (node.content ?? []).map(textOf).join("");
   return ["paragraph", "heading", "listItem", "taskItem", "codeBlock", "blockquote"].includes(
     node.type,
@@ -135,4 +152,31 @@ export function docFromText(text: string): DocNode | null {
     type: "doc",
     content: paras.map((p) => ({ type: "paragraph", content: [{ type: "text", text: p }] })),
   };
+}
+
+/** People mentioned in a (sanitised) document, in order, without repeats. */
+export function mentionIds(doc: DocNode | null): string[] {
+  const out: string[] = [];
+  const walk = (n: DocNode) => {
+    if (n.type === "mention" && typeof n.attrs?.id === "string" && !out.includes(n.attrs.id))
+      out.push(n.attrs.id);
+    n.content?.forEach(walk);
+  };
+  if (doc) walk(doc);
+  return out;
+}
+
+/**
+ * §7.1 / §14: mentions of anyone not in `allowed` become plain text ("@Name") and notify
+ * no one. Returns a new document.
+ */
+export function keepMentions(doc: DocNode, allowed: ReadonlySet<string>): DocNode {
+  const map = (n: DocNode): DocNode => {
+    if (n.type === "mention") {
+      const id = String(n.attrs?.id ?? "");
+      return allowed.has(id) ? n : { type: "text", text: `@${String(n.attrs?.label ?? "")}` };
+    }
+    return n.content ? { ...n, content: n.content.map(map) } : n;
+  };
+  return map(doc);
 }

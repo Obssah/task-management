@@ -26,6 +26,8 @@ const PAGES: [string, string][] = [
   ["Needs attention", "/attention"],
   ["Timesheet", "/timesheet"],
   ["Dashboard", "/dashboard"],
+  ["Notification settings", "/settings/notifications"],
+  ["Security settings", "/settings/security"],
   ["Admin settings", "/admin"],
   ["Component gallery", "/gallery"],
 ];

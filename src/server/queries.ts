@@ -15,7 +15,7 @@ import {
   type TaskView,
   type Workflow,
 } from "@/lib/types";
-import { isUuid, projectWhere, taskWhere, workspaceWhere } from "./access";
+import { commentWhere, isUuid, projectWhere, taskWhere, workspaceWhere } from "./access";
 import { prisma } from "./db";
 import type { CurrentUser } from "./session";
 
@@ -603,6 +603,21 @@ export async function searchTasks(user: CurrentUser, q: string, limit = 8): Prom
     WHERE org_id = ${user.orgId}::uuid AND deleted_at IS NULL AND search_vector @@ to_tsquery('simple', ${tsq})
     ORDER BY ts_rank(search_vector, to_tsquery('simple', ${tsq})) DESC, updated_at DESC
     LIMIT 200`;
+  // Comments match too, but only ones this person may see (§7.2: private manager comments
+  // never surface for assignees, whatever roles they hold).
+  const commentHits = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM comments
+    WHERE org_id = ${user.orgId}::uuid AND deleted_at IS NULL AND search_vector @@ to_tsquery('simple', ${tsq})
+    ORDER BY created_at DESC
+    LIMIT 200`;
+  if (commentHits.length) {
+    const visible = await prisma.comment.findMany({
+      where: { AND: [commentWhere(user.actor), { id: { in: commentHits.map((c) => c.id) } }] },
+      select: { taskId: true },
+    });
+    for (const c of visible)
+      if (!ranked.some((r) => r.id === c.taskId)) ranked.push({ id: c.taskId });
+  }
   if (!ranked.length) return [];
   const rows = await prisma.task.findMany({
     where: { AND: [taskWhere(user.actor), { id: { in: ranked.map((r) => r.id) } }] },

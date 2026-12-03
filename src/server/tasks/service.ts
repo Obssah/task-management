@@ -15,8 +15,11 @@ import { sanitizeDoc } from "@/lib/domain/rich-text";
 import { localDate } from "@/lib/domain/timer";
 import { checkTransition } from "@/lib/domain/workflow";
 import { isUuid, taskWhere } from "../access";
+import { cancelApprovals, requestApproval } from "../approvals";
 import { recordEvent } from "../audit";
 import { prisma } from "../db";
+import { cancelFollowUpsForTask, moveFollowUps } from "../follow-ups";
+import { notify } from "../notifications/enqueue";
 import type { CurrentUser } from "../session";
 
 export type TaskResult<T = object> =
@@ -276,6 +279,17 @@ export async function createTask(
         source: "WEB",
         notify: assignees.filter((a) => a !== user.id),
       });
+      await notify(tx, {
+        orgId: project.orgId,
+        kind: "assignment",
+        actorId: user.id,
+        recipients: assignees,
+        workspaceId: project.workspaceId,
+        taskId: task.id,
+        title: `${user.name} assigned you ${project.key}-${next_number}`,
+        body: title,
+        url: `/tasks/${task.id}`,
+      });
       return { version: task.version, id: task.id, key: `${project.key}-${next_number}` };
     });
   });
@@ -307,9 +321,10 @@ export async function updateTask(
   taskId: string,
   expectedVersion: number,
   patch: FieldPatch,
-): Promise<TaskResult> {
+): Promise<TaskResult<{ approvalRequested?: boolean }>> {
   return run(async () => {
     const t = await loadEditable(user, taskId);
+    let estimateRequest: number | null | undefined;
     const tz = t.project.workspace.timezone;
     const data: Prisma.TaskUncheckedUpdateManyInput = {};
     const changes: Record<string, { from: unknown; to: unknown }> = {};
@@ -362,17 +377,21 @@ export async function updateTask(
       const est = patch.estimateMin;
       if (est !== null && (!Number.isInteger(est) || est < 1 || est > 100_000))
         refuse("Enter an estimate between 1 minute and about 1,600 hours.", "INVALID");
-      if (t.estimateBaselineMin !== null && !isManagerOf(user, t.project.workspaceId)) {
-        const logged = await prisma.timeEntry.count({ where: { taskId: t.id } });
-        // §5.2: once time is logged, changing the estimate needs approval (approvals: phase 4).
-        if (logged > 0)
-          refuse(
-            "Time has been logged on this task, so a workspace manager needs to change its estimate.",
-            "RULE",
-          );
+      let needsApproval = false;
+      if (
+        t.estimateBaselineMin !== null &&
+        est !== t.estimateCurrentMin &&
+        !isManagerOf(user, t.project.workspaceId)
+      ) {
+        // §5.2 / §7.4: once time is logged, an assignee's change is a request for approval.
+        needsApproval = (await prisma.timeEntry.count({ where: { taskId: t.id } })) > 0;
       }
-      set("estimateCurrentMin", t.estimateCurrentMin, est);
-      if (t.estimateBaselineMin === null && est !== null) data.estimateBaselineMin = est; // first accepted value = baseline
+      if (needsApproval) {
+        estimateRequest = est;
+      } else {
+        set("estimateCurrentMin", t.estimateCurrentMin, est);
+        if (t.estimateBaselineMin === null && est !== null) data.estimateBaselineMin = est; // first accepted value = baseline
+      }
     }
     if (patch.progressManual !== undefined) {
       const p = patch.progressManual;
@@ -385,11 +404,33 @@ export async function updateTask(
       const r = patch.overrunReason?.trim().slice(0, 2000) || null;
       set("overrunReason", t.overrunReason, r);
     }
-    if (Object.keys(changes).length === 0) return { version: t.version };
-    const version = await prisma.$transaction((tx) =>
-      commit(tx, user, t, expectedVersion, data, "task.update", changes),
-    );
-    return { version };
+    const askEstimate = async (tx: Prisma.TransactionClient) => {
+      if (estimateRequest === undefined) return;
+      await requestApproval(tx, {
+        orgId: t.orgId,
+        workspaceId: t.project.workspaceId,
+        taskId: t.id,
+        requesterId: user.id,
+        kind: "ESTIMATE_CHANGE",
+        exclude: [user.id],
+        payload: { from: t.estimateCurrentMin, to: estimateRequest },
+        title: `${user.name} wants to change the estimate of ${t.project.key}-${t.number}`,
+        taskKey: `${t.project.key}-${t.number}`,
+      });
+    };
+    if (Object.keys(changes).length === 0) {
+      if (estimateRequest !== undefined) {
+        await prisma.$transaction(askEstimate);
+        return { version: t.version, approvalRequested: true };
+      }
+      return { version: t.version };
+    }
+    const version = await prisma.$transaction(async (tx) => {
+      const v = await commit(tx, user, t, expectedVersion, data, "task.update", changes);
+      await askEstimate(tx);
+      return v;
+    });
+    return { version, ...(estimateRequest !== undefined ? { approvalRequested: true } : {}) };
   });
 }
 
@@ -434,6 +475,24 @@ export async function setAssignees(
         data: ids.map((userId) => ({ orgId: t.orgId, taskId: t.id, userId })),
         skipDuplicates: true,
       });
+      // §7.3 / §14: follow-ups of anyone who stops being responsible move to the new
+      // accountable assignee.
+      const movers = new Set(before.filter((id) => !ids.includes(id)));
+      if (t.accountableAssigneeId && t.accountableAssigneeId !== accountable)
+        movers.add(t.accountableAssigneeId);
+      if (accountable) movers.delete(accountable);
+      for (const from of movers) await moveFollowUps(tx, t.id, from, accountable);
+      await notify(tx, {
+        orgId: t.orgId,
+        kind: "assignment",
+        actorId: user.id,
+        recipients: ids.filter((id) => !before.includes(id)),
+        workspaceId: t.project.workspaceId,
+        taskId: t.id,
+        title: `${user.name} assigned you ${t.project.key}-${t.number}`,
+        body: t.title,
+        url: `/tasks/${t.id}`,
+      });
       return v;
     });
     return { version };
@@ -454,10 +513,11 @@ export async function moveTask(
   expectedVersion: number,
   toStatusId: string,
   opts: MoveOptions = {},
-): Promise<TaskResult<{ status: string }>> {
+): Promise<TaskResult<{ status: string; approvalRequested?: boolean }>> {
   return run(async () => {
     const t = await loadEditable(user, taskId);
     const ws = t.project.workspace;
+    const key = `${t.project.key}-${t.number}`;
     const [statuses, moves] = await Promise.all([
       prisma.status.findMany({ where: { workspaceId: ws.id } }),
       prisma.statusMove.findMany({ where: { fromStatusId: t.statusId }, include: { to: true } }),
@@ -523,12 +583,23 @@ export async function moveTask(
             ? asManager
             : asReporter || asManager;
       if (!eligible || assignees.includes(user.id)) {
-        refuse(
-          ws.approverMode === "REPORTER"
-            ? "The reporter approves this task as done, and nobody approves their own work."
-            : "A workspace manager (or the reporter) approves this task as done, and nobody approves their own work.",
-          "RULE",
+        // §7.4: instead of a refusal, the move becomes a request. Nobody approves their own
+        // work, so the requester and the assignees are never approvers.
+        await prisma.$transaction((tx) =>
+          requestApproval(tx, {
+            orgId: t.orgId,
+            workspaceId: ws.id,
+            taskId: t.id,
+            requesterId: user.id,
+            kind: "TASK_COMPLETION",
+            exclude: [user.id, ...assignees],
+            payload: { toStatusId: to.id },
+            note: opts.reason ?? null,
+            title: `${user.name} asks to mark ${key} as done`,
+            taskKey: key,
+          }),
         );
+        return { version: t.version, status: t.status.name, approvalRequested: true };
       }
     }
 
@@ -563,6 +634,28 @@ export async function moveTask(
       if (to.category === "DONE" && t.recurrenceMode === "COMPLETION") {
         await createNextOccurrence(tx, t.id, user.id);
       }
+      if (to.category === "DONE" || to.category === "CANCELLED") {
+        // §7.3: follow-ups end with the task. A pending completion request is settled by
+        // this move (an eligible approver did it), any other pending request lapses.
+        await cancelFollowUpsForTask(tx, t.id);
+        if (to.category === "DONE")
+          await tx.approval.updateMany({
+            where: { taskId: t.id, kind: "TASK_COMPLETION", state: "PENDING" },
+            data: { state: "APPROVED", decidedById: user.id, decidedAt: nowDate },
+          });
+        await cancelApprovals(tx, t.id);
+      }
+      await notify(tx, {
+        orgId: t.orgId,
+        kind: "status",
+        actorId: user.id,
+        recipients: [t.reporterId, ...t.assignees.map((a) => a.userId)],
+        workspaceId: ws.id,
+        taskId: t.id,
+        title: `${user.name} moved ${key} to ${to.name}`,
+        body: t.title,
+        url: `/tasks/${t.id}`,
+      });
       return v;
     });
     return { version, status: to.name };
@@ -1259,4 +1352,77 @@ export async function runScheduledRecurrences(now = new Date()): Promise<number>
     if (id) created += 1;
   }
   return created;
+}
+
+// ------------------------------------------------------------------ approvals (§7.4)
+
+/**
+ * Apply an approved request inside the approval's transaction. Throws "REFUSED:<message>"
+ * when the task moved on in the meantime, which rolls the decision back.
+ */
+export async function applyApproval(
+  tx: Prisma.TransactionClient,
+  approval: { kind: string; taskId: string | null; payload: unknown },
+  approver: CurrentUser,
+): Promise<void> {
+  const t = await tx.task.findUnique({
+    where: { id: approval.taskId ?? "" },
+    include: { status: true, project: true },
+  });
+  if (!t || t.deletedAt) throw new Error("REFUSED:This task no longer exists.");
+  const payload = (approval.payload ?? {}) as Record<string, unknown>;
+  const bump = async (
+    data: Prisma.TaskUncheckedUpdateManyInput,
+    action: string,
+    changes: object,
+  ) => {
+    await tx.task.update({ where: { id: t.id }, data: { ...data, version: { increment: 1 } } });
+    await recordEvent(tx, {
+      orgId: t.orgId,
+      workspaceId: t.project.workspaceId,
+      actorId: approver.id,
+      action,
+      entityType: "task",
+      entityId: t.id,
+      changes: { ...changes, via: "approval" } as Prisma.InputJsonValue,
+      source: "WEB",
+    });
+  };
+  if (approval.kind === "TASK_COMPLETION") {
+    if (t.status.category !== "REVIEW")
+      throw new Error("REFUSED:This task is no longer in review, so it can’t be approved as done.");
+    const done =
+      (typeof payload.toStatusId === "string" &&
+        (await tx.status.findFirst({
+          where: { id: payload.toStatusId, workspaceId: t.project.workspaceId, category: "DONE" },
+        }))) ||
+      (await tx.status.findFirst({
+        where: { workspaceId: t.project.workspaceId, category: "DONE" },
+        orderBy: { position: "asc" },
+      }));
+    if (!done) throw new Error("REFUSED:This workspace has no Done status.");
+    const now = new Date();
+    await bump({ statusId: done.id, completedAt: now }, "task.move", {
+      from: t.status.name,
+      to: done.name,
+      kind: "APPROVED",
+    });
+    await tx.timeEntry.updateMany({
+      where: { taskId: t.id, endedAt: null },
+      data: { endedAt: now },
+    });
+    await cancelFollowUpsForTask(tx, t.id);
+    if (t.recurrenceMode === "COMPLETION") await createNextOccurrence(tx, t.id, approver.id);
+    return;
+  }
+  if (approval.kind === "ESTIMATE_CHANGE") {
+    const to = payload.to;
+    if (to !== null && (typeof to !== "number" || !Number.isInteger(to) || to < 1))
+      throw new Error("REFUSED:The requested estimate is not valid.");
+    await bump({ estimateCurrentMin: to as number | null }, "task.update", {
+      estimateCurrentMin: { from: t.estimateCurrentMin, to },
+    });
+    return;
+  }
+  throw new Error("REFUSED:This kind of approval arrives with time tracking.");
 }

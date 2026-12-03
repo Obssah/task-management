@@ -12,7 +12,6 @@ import {
   LayoutTemplate,
   Link2,
   Maximize2,
-  MessageSquare,
   MoreHorizontal,
   Pause,
   Play,
@@ -61,12 +60,25 @@ import { StatusMenu } from "../status-menu";
 import { TimeSummary } from "../time-summary";
 import { WorkflowProvider } from "../workflow-context";
 import { fieldClass, InlineText, Row } from "./controls";
+import { WhenVisible } from "@/components/ui/when-visible";
 import { MoveDialog } from "./move-dialog";
 import { RichTextView } from "./rich-text-view";
 
 const DescriptionEditor = dynamic(() => import("./description-editor"), {
   ssr: false,
   loading: () => <div className="border-border min-h-28 rounded-md border" aria-busy="true" />,
+});
+
+// Collaboration loads after the panel paints, so it never weighs on the first screen (§12).
+const Comments = dynamic(() => import("./comments").then((m) => m.Comments), {
+  ssr: false,
+  loading: () => <div className="border-border min-h-24 border-t py-4" aria-busy="true" />,
+});
+const FollowUps = dynamic(() => import("./follow-ups").then((m) => m.FollowUps), {
+  ssr: false,
+});
+const ApprovalBanner = dynamic(() => import("./approvals").then((m) => m.ApprovalBanner), {
+  ssr: false,
 });
 
 const PRIORITIES: Priority[] = ["URGENT", "HIGH", "MEDIUM", "LOW"];
@@ -214,6 +226,8 @@ export function TaskDetail({
                 />
               )}
             </h2>
+
+            {!task.deleted && <ApprovalBanner taskId={task.id} />}
 
             <section aria-label="Properties" className="border-border mt-4 border-b pb-4">
               <Row icon={<CheckSquare />} label="Status">
@@ -430,15 +444,27 @@ export function TaskDetail({
             <Subtasks task={task} readOnly={ro} />
             <Links task={task} readOnly={ro} />
 
-            <section className="border-border border-t py-4" aria-labelledby={`act-h-${task.id}`}>
-              <h3
-                id={`act-h-${task.id}`}
-                className="mb-3 flex items-center gap-2 text-sm font-medium"
-              >
-                <MessageSquare className="text-fg-subtle size-4" aria-hidden /> Comments
-              </h3>
-              <p className="text-fg-subtle text-sm">Comments arrive in phase 4.</p>
-            </section>
+            <WhenVisible
+              placeholder={
+                <section
+                  className="border-border border-t py-4"
+                  aria-labelledby={`act-h-${task.id}`}
+                >
+                  <h3 id={`act-h-${task.id}`} className="text-sm font-medium">
+                    Comments
+                  </h3>
+                </section>
+              }
+            >
+              {!task.deleted && (
+                <FollowUps
+                  taskId={task.id}
+                  assignees={task.assignees}
+                  accountableId={task.accountableId}
+                />
+              )}
+              <Comments taskId={task.id} headingId={`act-h-${task.id}`} />
+            </WhenVisible>
             <button type="button" className="sr-only" onClick={() => router.refresh()}>
               Refresh task
             </button>

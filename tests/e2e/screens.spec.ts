@@ -38,16 +38,6 @@ test.describe("phase 0 screens, part 2", () => {
     await expect(page.getByRole("button", { name: "Add time" })).toBeDisabled();
   });
 
-  test("attention inbox: approve removes the item and can be undone", async ({ page }) => {
-    await page.goto("/attention");
-    const group = page.getByRole("region", { name: /Waiting for your approval/ });
-    await expect(group.getByRole("listitem")).toHaveCount(2);
-    await group.getByRole("button", { name: "Approve" }).first().click();
-    await expect(group.getByRole("listitem")).toHaveCount(1);
-    await page.getByRole("button", { name: "Undo" }).click();
-    await expect(group.getByRole("listitem")).toHaveCount(2);
-  });
-
   test("dashboard chart has a table view", async ({ page }) => {
     await page.goto("/dashboard");
     const panel = page.getByRole("region", { name: "Tasks done per week" });
