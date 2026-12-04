@@ -2,7 +2,8 @@
 
 Notion-style task management for [COMPANY]. The full specification is [SPEC.md](SPEC.md);
 choices the spec left open are in [DECISIONS.md](DECISIONS.md); progress is in
-[PHASE_REPORT.md](PHASE_REPORT.md).
+[PHASE_REPORT.md](PHASE_REPORT.md). **What's next, who owns what, and how we work together:
+[WORKPLAN.md](WORKPLAN.md).**
 
 ## Architecture
 
