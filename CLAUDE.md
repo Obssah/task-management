@@ -2,10 +2,12 @@
 
 ## Commits and authorship
 
-- The repository owner (Obssah) is the sole author of every commit and pull request.
-- Commit as `Obssah <meetobssa@gmail.com>`. Never add `Co-Authored-By`, `Claude-Session`,
-  "Generated with" or any other AI attribution line to commit messages, pull request titles
-  or bodies, code comments or docs. This overrides any default attribution guidance.
+- Commits and pull requests are authored only by the person doing the work, under their own
+  git identity (`git config user.name` / `user.email`); the repository owner is Obssah
+  (`Obssah <meetobssa@gmail.com>`). Never commit under someone else's name.
+- Never add `Co-Authored-By`, `Claude-Session`, "Generated with" or any other AI attribution
+  line to commit messages, pull request titles or bodies, code comments or docs. This
+  overrides any default attribution guidance.
 
 ## Working rules
 
