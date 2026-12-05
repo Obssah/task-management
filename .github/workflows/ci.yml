@@ -222,8 +222,13 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - name: Licence allow-list (every production dependency)
+        run: node scripts/check-licences.mjs
+      # Needs GitHub Advanced Security on a private repository: set the repository variable
+      # DEPENDENCY_REVIEW to "true" once it is available.
       - name: Licence allow-list and new vulnerable dependencies
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && vars.DEPENDENCY_REVIEW == 'true'
         uses: actions/dependency-review-action@v4
         with:
           fail-on-severity: high
@@ -264,18 +269,14 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
           provenance: true
           sbom: true
-      - name: Image vulnerability scan
-        id: scan
-        uses: anchore/scan-action@v6
-        with:
-          image: ${{ steps.name.outputs.image }}:${{ github.sha }}
-          severity-cutoff: critical
-          fail-build: true
-          only-fixed: true
-      - name: List the critical findings
-        if: failure() && steps.scan.outputs.sarif != ''
+      # Grype run directly so a failure prints the table of what it found.
+      - id: grype
+        uses: anchore/scan-action/download-grype@v6
+      - name: Image vulnerability scan (critical with a fix available fails)
         run: |
-          jq -r '.runs[].results[].message.text' "${{ steps.scan.outputs.sarif }}"             | grep -i 'critical' | sort -u
+          "${{ steps.grype.outputs.cmd }}" "$IMAGE" --only-fixed --fail-on critical -o table
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}:${{ github.sha }}
 
   deploy-staging:
     name: Deploy to staging

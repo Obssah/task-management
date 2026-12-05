@@ -3,7 +3,8 @@
 # Built once per commit, tagged with the commit SHA, promoted unchanged (§13.3).
 
 FROM node:22-bookworm-slim AS base
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
+RUN apt-get update && apt-get upgrade -y \
+  && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/* && corepack enable
 WORKDIR /app
 

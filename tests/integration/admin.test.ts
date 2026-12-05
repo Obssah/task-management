@@ -217,7 +217,7 @@ describe("invitations §1.4", () => {
         { email: "someone@gmail.com", name: "X", orgRole: "MEMBER", reportingManagerId: null },
         "http://app",
       ),
-    ).toMatchObject({ ok: false, error: expect.stringMatching(/company\.com/) });
+    ).toMatchObject({ ok: false, error: expect.stringContaining("company.com") });
     await prisma.organization.update({ where: { id: orgId }, data: { allowedEmailDomains: [] } });
     const existing = await prisma.user.findUniqueOrThrow({ where: { id: u.dev! } });
     expect(

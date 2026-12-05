@@ -3,7 +3,7 @@
  * OWASP A05). "Deployed" means APP_URL is HTTPS; local runs and CI use http://localhost and the
  * development values from .env.example.
  */
-const PLACEHOLDER = /change-me|dev-only|example|secret$/i;
+const PLACEHOLDERS = [/change-me/i, /dev-only/i, /example/i, /secret$/i];
 
 export function envProblems(
   env: Record<string, string | undefined> = process.env,
@@ -14,7 +14,7 @@ export function envProblems(
   const need = (name: string, minLength = 32) => {
     const v = env[name];
     if (!v) problems.push(`${name} is not set`);
-    else if (v.length < minLength || PLACEHOLDER.test(v))
+    else if (v.length < minLength || PLACEHOLDERS.some((p) => p.test(v)))
       problems.push(
         `${name} looks like a placeholder; use at least ${minLength} random characters`,
       );

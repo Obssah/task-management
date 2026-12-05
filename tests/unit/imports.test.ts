@@ -109,7 +109,7 @@ describe("calendar feed", () => {
       ],
       new Date("2026-12-03T10:00:00Z"),
     );
-    expect(ics).toContain("SUMMARY:WEB-1 Fix\; login\\, now");
+    expect(ics).toContain("SUMMARY:WEB-1 Fix\\; login\\, now");
     expect(ics).toContain("DTSTART;VALUE=DATE:20261231");
     expect(ics).toContain("DTEND;VALUE=DATE:20270101");
     expect(ics.split("\r\n").every((l) => Buffer.byteLength(l) <= 75)).toBe(true);
