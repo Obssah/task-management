@@ -46,6 +46,34 @@ describe("audited event → outbox → realtime client", () => {
     await expect(client(signRealtimeToken("u", "wrong-secret"))).rejects.toThrow("unauthorized");
   });
 
+  it("while the secret changes, accepts tokens signed with the new or the previous secret", async () => {
+    const rotating = await createRealtimeServer({
+      redisUrl,
+      secret: "new-secret",
+      previousSecret: SECRET,
+      corsOrigin: "*",
+    });
+    await new Promise<void>((r) => rotating.http.listen(0, r));
+    const at = `http://localhost:${(rotating.http.address() as AddressInfo).port}`;
+    const open = (token: string) =>
+      new Promise<Socket>((resolve, reject) => {
+        const s = connect(at, { auth: { token }, transports: ["websocket"], reconnection: false });
+        s.on("connect", () => resolve(s));
+        s.on("connect_error", (e) => reject(e));
+      });
+    try {
+      // Web still on the old secret, web already on the new one, and a stranger.
+      const fromOld = await open(signRealtimeToken("u-old", SECRET));
+      const fromNew = await open(signRealtimeToken("u-new", "new-secret"));
+      expect(fromOld.connected && fromNew.connected).toBe(true);
+      fromOld.disconnect();
+      fromNew.disconnect();
+      await expect(open(signRealtimeToken("u", "wrong-secret"))).rejects.toThrow("unauthorized");
+    } finally {
+      await rotating.close();
+    }
+  });
+
   it("delivers to recipients who can see the task; the send-time re-check drops the rest", async () => {
     const org = await prisma.organization.create({
       data: { name: `ev-${randomUUID()}`, require2faRestricted: false },

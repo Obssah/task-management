@@ -10,8 +10,17 @@ async function main() {
   const rt = await createRealtimeServer({
     redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
     secret,
+    // Set only while REALTIME_SECRET changes (docs/operations.md, "Key rotation").
+    previousSecret: process.env.REALTIME_SECRET_PREVIOUS || undefined,
     corsOrigin: process.env.APP_URL ?? "http://localhost:3000",
   });
+  if (process.env.REALTIME_SECRET_PREVIOUS)
+    console.log(
+      JSON.stringify({
+        level: "warn",
+        msg: "accepting tokens signed with REALTIME_SECRET_PREVIOUS; remove it once web uses the new secret",
+      }),
+    );
   rt.http.listen(port, () =>
     console.log(JSON.stringify({ level: "info", msg: "realtime listening", port })),
   );

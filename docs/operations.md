@@ -115,8 +115,20 @@ rate limits.
 
 ## Key rotation
 
-- `REALTIME_SECRET`: set the new value on realtime first (accepting old and new is a phase 1
-  task), then web; tokens live 5 minutes.
+- `REALTIME_SECRET`, without dropping live updates. The web app signs a 5-minute token with
+  it; the realtime gateway checks the token when a browser connects. Change it in three steps:
+  1. **Realtime**: set `REALTIME_SECRET` to the new value and `REALTIME_SECRET_PREVIOUS` to the
+     current one; redeploy realtime. It now accepts tokens signed with either (and logs a
+     warning while it does). Web still signs with the old value, which is accepted.
+  2. **Web**: set `REALTIME_SECRET` to the new value; redeploy web. New tokens use it.
+  3. **Realtime**, at least 5 minutes after step 2 finished (the old tokens have expired):
+     remove `REALTIME_SECRET_PREVIOUS`; redeploy realtime. Connected browsers stay connected;
+     the token is only checked when a connection opens.
+
+  If the old value leaked, skip waiting in step 3: anyone holding it can connect until it is
+  removed. A deployed realtime refuses to start if `REALTIME_SECRET_PREVIOUS` is short, a
+  placeholder or the same as `REALTIME_SECRET`.
+
 - Database and Redis credentials: rotate in the host's secret store, then redeploy.
 
 ## Incident response
