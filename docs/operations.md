@@ -34,6 +34,26 @@ pull request ──► CI (all checks) ──► review ──► merge to main
 5. Any failure: `scripts/deploy/rollback.sh` redeploys the previous SHA. Migrations are
    expand-then-contract, so the previous images run against the new schema.
 
+## First Super Admin
+
+A new installation has no accounts, and the demo seed refuses to run in production. After the
+first deploy's migrations, run the bootstrap once. It creates the organisation and invites its
+first Super Admin, and prints the invitation link (single use, valid 7 days); the person opens
+it and sets their own password. It refuses to run if any organisation already exists.
+
+With the images (they have no npm or pnpm; use the `migrate` image, which has the code and
+`tsx`, with the same `DATABASE_URL` and `APP_URL` as `web`):
+
+```bash
+docker compose --profile app run --rm migrate node_modules/.bin/tsx server/bootstrap.ts \
+  --org "Company name" --timezone Africa/Addis_Ababa --email you@company.com --name "Your Name"
+```
+
+From a checkout: `pnpm bootstrap --org … --timezone … --email … --name …`. The link is a
+credential: run the command in a terminal, not in a CI job whose log others can read. If the
+link expires unused, the organisation exists already, so the bootstrap won't run again: ask the
+server lead to issue a new invitation for that email.
+
 ## Manual rollback
 
 Redeploy the previous tag: re-run the Deploy workflow for that tag from the Actions tab.
