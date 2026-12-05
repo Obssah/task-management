@@ -107,13 +107,14 @@ jobs:
         with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      # Packed with tar: Turbopack links externals such as @prisma/client from
+      # .next/node_modules into pnpm's store with symlinks, and upload-artifact would copy
+      # them as plain folders that can no longer find the generated .prisma/client.
+      - run: tar -cf next-build.tar --exclude=.next/cache .next
       - uses: actions/upload-artifact@v4
         with:
           name: next-build
-          path: |
-            .next
-            !.next/cache
-          include-hidden-files: true
+          path: next-build.tar
           retention-days: 3
 
   e2e:
@@ -139,7 +140,8 @@ jobs:
         with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
-        with: { name: next-build, path: .next }
+        with: { name: next-build }
+      - run: tar -xf next-build.tar && rm next-build.tar
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm db:deploy
       # Global setup resets the demo seed and signs in each demo role through the real API.
@@ -172,7 +174,8 @@ jobs:
         with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
-        with: { name: next-build, path: .next }
+        with: { name: next-build }
+      - run: tar -xf next-build.tar && rm next-build.tar
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm db:deploy
       - run: pnpm db:seed --reset
@@ -234,7 +237,8 @@ jobs:
       contents: read
       packages: write
     strategy:
-      fail-fast: true
+      # Every image is scanned, so one failure doesn't hide the others' results.
+      fail-fast: false
       matrix:
         target: [web, realtime, worker, migrate]
     steps:
@@ -261,12 +265,17 @@ jobs:
           provenance: true
           sbom: true
       - name: Image vulnerability scan
+        id: scan
         uses: anchore/scan-action@v6
         with:
           image: ${{ steps.name.outputs.image }}:${{ github.sha }}
           severity-cutoff: critical
           fail-build: true
           only-fixed: true
+      - name: List the critical findings
+        if: failure() && steps.scan.outputs.sarif != ''
+        run: |
+          jq -r '.runs[].results[].message.text' "${{ steps.scan.outputs.sarif }}"             | grep -i 'critical' | sort -u
 
   deploy-staging:
     name: Deploy to staging
