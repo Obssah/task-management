@@ -61,7 +61,7 @@ export async function bootstrapOrganisation(
 
   return db.$transaction(async (tx) => {
     // Two runs at once must not both find the database empty.
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('bootstrap-organisation'))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('bootstrap-organisation'))`;
     if ((opts.onlyIfEmpty ?? true) && (await tx.organization.count()) > 0)
       return {
         ok: false,
