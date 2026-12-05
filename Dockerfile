@@ -23,8 +23,16 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm build
 
+# ---- runtime: what the running images start from. The services run node, tsx and prisma
+# directly, so the npm and corepack bundled with the Node image are removed; they carry their
+# own dependency trees, which the image scan otherwise reports (e.g. npm's cross-spawn).
+FROM base AS runtime
+RUN corepack disable \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+
 # ---- web: Next.js standalone server
-FROM base AS web
+FROM runtime AS web
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
@@ -36,7 +44,7 @@ HEALTHCHECK --interval=10s --timeout=3s --retries=3 \
 CMD ["node", "server.js"]
 
 # ---- shared runtime for the long-running Node services
-FROM base AS services
+FROM runtime AS services
 ENV NODE_ENV=production
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY package.json tsconfig.json ./

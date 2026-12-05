@@ -28,8 +28,14 @@ export const ALLOWED = new Set([
 /**
  * Reviewed exceptions, by package name pattern. sharp's prebuilt binaries bundle libvips
  * (LGPL-3.0-or-later), loaded as a shared library and not modified; Next.js uses it for images.
+ * Windows ships it inside @img/sharp-win32-*, Linux as separate @img/sharp-libvips-* packages.
  */
-export const EXCEPTIONS = [{ name: /^@img\/sharp-/, licence: "Apache-2.0 AND LGPL-3.0-or-later" }];
+export const EXCEPTIONS = [
+  {
+    name: /^@img\/sharp-/,
+    licences: ["Apache-2.0 AND LGPL-3.0-or-later", "LGPL-3.0-or-later"],
+  },
+];
 
 /** "MIT OR Apache-2.0" passes if one side is allowed; "A AND B" needs both. */
 export function allowed(expression) {
@@ -44,7 +50,7 @@ export function problems(byLicence) {
   for (const [licence, packages] of Object.entries(byLicence)) {
     if (allowed(licence)) continue;
     for (const p of packages) {
-      const excused = EXCEPTIONS.some((x) => x.name.test(p.name) && x.licence === licence);
+      const excused = EXCEPTIONS.some((x) => x.name.test(p.name) && x.licences.includes(licence));
       if (!excused) out.push(`${p.name}@${p.versions.join(",")}: ${licence}`);
     }
   }

@@ -8,7 +8,10 @@ import { Providers } from "@/components/app/providers";
 
 /**
  * Inter, self-hosted (SPEC.md UI/UX). next/font preloads the Latin file and gives the fallback
- * font matching metrics, so the swap causes no layout shift or late repaint.
+ * font matching metrics, so there is no layout shift. "optional" rather than "swap": when the
+ * file arrives after the first paint, a swap repaints the text, and that repaint becomes the
+ * page's Largest Contentful Paint (seen in CI as 2.7–3.4 s against a 0.7 s first paint). With
+ * "optional" that one page view keeps the matched fallback; the next one uses Inter.
  */
 const inter = localFont({
   src: [
@@ -16,7 +19,7 @@ const inter = localFont({
     { path: "./fonts/inter-latin-ext-wght-normal.woff2", weight: "100 900", style: "normal" },
   ],
   variable: "--font-inter",
-  display: "swap",
+  display: "optional",
   preload: true,
 });
 
