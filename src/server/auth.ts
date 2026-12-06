@@ -8,7 +8,6 @@
  * - Sessions live in the database and are checked on every request (no cookie cache), so
  *   "sign out everywhere" and deactivation take effect immediately.
  */
-import { createHash } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
@@ -18,21 +17,14 @@ import { recordLogin } from "./activity";
 import { recordEvent } from "./audit";
 import { prisma } from "./db";
 import { mailer } from "./mailer";
+import { emailDomainAllowed } from "./invite-tokens";
 import { hashPassword, PASSWORD_MIN, verifyPassword } from "./passwords";
+
+export { emailDomainAllowed, tokenHash } from "./invite-tokens";
 
 export const LOCKOUT = { maxFailures: 5, windowMs: 15 * 60_000 } as const;
 
 const appUrl = process.env.APP_URL ?? "http://localhost:3000";
-
-export function tokenHash(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
-
-export function emailDomainAllowed(email: string, allowed: readonly string[]): boolean {
-  if (allowed.length === 0) return true;
-  const domain = email.split("@")[1]?.toLowerCase() ?? "";
-  return allowed.some((d) => d.toLowerCase() === domain);
-}
 
 async function recentFailures(email: string): Promise<number> {
   const since = new Date(Date.now() - LOCKOUT.windowMs);

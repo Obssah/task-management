@@ -1,12 +1,11 @@
 /** Invitations (SPEC.md §1.4): the only way an account comes to exist. */
-import { randomBytes } from "node:crypto";
 import type { OrgRole } from "@prisma/client";
 import { recordEvent } from "./audit";
-import { emailDomainAllowed, tokenHash } from "./auth";
 import { prisma } from "./db";
+import { emailDomainAllowed, INVITATION_TTL_MS, newToken, tokenHash } from "./invite-tokens";
 import { hashPassword, PASSWORD_MIN } from "./passwords";
 
-export const INVITATION_TTL_MS = 7 * 86_400_000;
+export { INVITATION_TTL_MS } from "./invite-tokens";
 
 export async function findOpenInvitation(token: string) {
   if (!token || token.length > 200) return null;
@@ -36,7 +35,7 @@ export async function createInvitation(input: {
   }
   if (await prisma.user.findUnique({ where: { email } }))
     return { error: "Someone with that email already has an account." };
-  const token = randomBytes(32).toString("base64url");
+  const token = newToken();
   await prisma.$transaction(async (tx) => {
     // A new invitation replaces any still-pending one for the same email.
     await tx.invitation.updateMany({
