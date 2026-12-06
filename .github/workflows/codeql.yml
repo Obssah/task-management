@@ -9,6 +9,8 @@ on:
 
 permissions:
   contents: read
+  # A private repository's workflow must grant this for CodeQL to read its own run.
+  actions: read
   security-events: write
 
 jobs:
@@ -17,6 +19,25 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: github/codeql-action/init@v3
+      - uses: github/codeql-action/init@v4
         with: { languages: javascript-typescript, queries: security-extended }
-      - uses: github/codeql-action/analyze@v3
+      # Code scanning isn't available on this private repository yet, so results are not
+      # uploaded unless the repository variable CODE_SCANNING_UPLOAD is "true" (set it once
+      # code scanning is turned on). Until then the job fails on any finding instead.
+      - uses: github/codeql-action/analyze@v4
+        with:
+          upload: ${{ vars.CODE_SCANNING_UPLOAD == 'true' && 'always' || 'never' }}
+          output: codeql-results
+      - name: Fail on findings
+        run: |
+          jq -r '.runs[].results[] | "\(.ruleId)\t\(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)\t\(.message.text)"' \
+            codeql-results/*.sarif > findings.txt
+          if [ -s findings.txt ]; then
+            echo "::error::CodeQL found $(wc -l < findings.txt) problem(s):"
+            cat findings.txt
+            exit 1
+          fi
+          echo "No findings."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: codeql-results, path: codeql-results, retention-days: 7 }

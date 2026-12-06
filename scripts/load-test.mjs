@@ -15,7 +15,7 @@
  * any request errors or if a target's p95 is over budget: 300 ms for reads, 500 ms for
  * writes. Writes a JSON report to .lighthouseci/load.json.
  */
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
@@ -30,10 +30,10 @@ const BUDGET = { read: 300, write: 500 };
 function actionIds(names) {
   const found = {};
   const walk = (dir) => {
-    for (const f of readdirSync(dir)) {
-      const p = join(dir, f);
-      if (statSync(p).isDirectory()) walk(p);
-      else if (f.endsWith(".js")) {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".js")) {
         const src = readFileSync(p, "utf8");
         for (const m of src.matchAll(/"([0-9a-f]{40,42})",[^"]{0,80}?"(\w+Action)"/g))
           if (names.includes(m[2])) found[m[2]] = m[1];

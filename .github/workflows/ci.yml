@@ -107,13 +107,14 @@ jobs:
         with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      # Packed with tar: Turbopack links externals such as @prisma/client from
+      # .next/node_modules into pnpm's store with symlinks, and upload-artifact would copy
+      # them as plain folders that can no longer find the generated .prisma/client.
+      - run: tar -cf next-build.tar --exclude=.next/cache .next
       - uses: actions/upload-artifact@v4
         with:
           name: next-build
-          path: |
-            .next
-            !.next/cache
-          include-hidden-files: true
+          path: next-build.tar
           retention-days: 3
 
   e2e:
@@ -139,7 +140,8 @@ jobs:
         with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
-        with: { name: next-build, path: .next }
+        with: { name: next-build }
+      - run: tar -xf next-build.tar && rm next-build.tar
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm db:deploy
       # Global setup resets the demo seed and signs in each demo role through the real API.
@@ -172,7 +174,8 @@ jobs:
         with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
-        with: { name: next-build, path: .next }
+        with: { name: next-build }
+      - run: tar -xf next-build.tar && rm next-build.tar
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm db:deploy
       - run: pnpm db:seed --reset
@@ -219,8 +222,13 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - name: Licence allow-list (every production dependency)
+        run: node scripts/check-licences.mjs
+      # Needs GitHub Advanced Security on a private repository: set the repository variable
+      # DEPENDENCY_REVIEW to "true" once it is available.
       - name: Licence allow-list and new vulnerable dependencies
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && vars.DEPENDENCY_REVIEW == 'true'
         uses: actions/dependency-review-action@v4
         with:
           fail-on-severity: high
@@ -234,7 +242,8 @@ jobs:
       contents: read
       packages: write
     strategy:
-      fail-fast: true
+      # Every image is scanned, so one failure doesn't hide the others' results.
+      fail-fast: false
       matrix:
         target: [web, realtime, worker, migrate]
     steps:
@@ -260,13 +269,14 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
           provenance: true
           sbom: true
-      - name: Image vulnerability scan
-        uses: anchore/scan-action@v6
-        with:
-          image: ${{ steps.name.outputs.image }}:${{ github.sha }}
-          severity-cutoff: critical
-          fail-build: true
-          only-fixed: true
+      # Grype run directly so a failure prints the table of what it found.
+      - id: grype
+        uses: anchore/scan-action/download-grype@v6
+      - name: Image vulnerability scan (critical with a fix available fails)
+        run: |
+          "${{ steps.grype.outputs.cmd }}" "$IMAGE" --only-fixed --fail-on critical -o table
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}:${{ github.sha }}
 
   deploy-staging:
     name: Deploy to staging
