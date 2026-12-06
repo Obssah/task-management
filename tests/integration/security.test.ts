@@ -76,6 +76,20 @@ describe("deployed services refuse placeholder secrets", () => {
     expect(envProblems(rest, "worker")).toEqual(["INTEGRATION_SECRET is not set"]);
     expect(envProblems(rest, "realtime")).toEqual([]);
   });
+  it("a previous realtime secret, while a key changes, must be strong and different", () => {
+    const previous = "r".repeat(20) + "P4o3I2u1Y0t9R8e7";
+    expect(envProblems({ ...good, REALTIME_SECRET_PREVIOUS: previous }, "realtime")).toEqual([]);
+    expect(
+      envProblems({ ...good, REALTIME_SECRET_PREVIOUS: "dev-only-change-me" }, "realtime"),
+    ).toEqual([
+      "REALTIME_SECRET_PREVIOUS looks like a placeholder; use at least 32 random characters",
+    ]);
+    expect(
+      envProblems({ ...good, REALTIME_SECRET_PREVIOUS: good.REALTIME_SECRET }, "realtime"),
+    ).toEqual(["REALTIME_SECRET_PREVIOUS is the same as REALTIME_SECRET"]);
+    // Only the gateway verifies tokens; web and worker ignore it.
+    expect(envProblems({ ...good, REALTIME_SECRET_PREVIOUS: "short" }, "web")).toEqual([]);
+  });
 });
 
 describe("push endpoints", () => {

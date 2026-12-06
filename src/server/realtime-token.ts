@@ -17,16 +17,26 @@ export function signRealtimeToken(
   return `${body}.${sig}`;
 }
 
+/**
+ * `secrets` may list more than one key: while REALTIME_SECRET changes, the gateway accepts
+ * tokens signed with the new value and with the previous one (docs/operations.md, "Key
+ * rotation"). Every key is tried, so the time taken doesn't depend on which one matched.
+ */
 export function verifyRealtimeToken(
   token: string,
-  secret: string,
+  secrets: string | readonly string[],
   now = Date.now(),
 ): string | null {
   const [body, sig] = token.split(".");
   if (!body || !sig) return null;
-  const expected = createHmac("sha256", secret).update(body).digest();
   const given = Buffer.from(sig, "base64url");
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  let signedByOne = false;
+  for (const secret of typeof secrets === "string" ? [secrets] : secrets) {
+    if (!secret) continue;
+    const expected = createHmac("sha256", secret).update(body).digest();
+    if (given.length === expected.length && timingSafeEqual(given, expected)) signedByOne = true;
+  }
+  if (!signedByOne) return null;
   try {
     const { sub, exp } = JSON.parse(Buffer.from(body, "base64url").toString()) as {
       sub?: unknown;

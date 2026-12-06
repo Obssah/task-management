@@ -20,6 +20,12 @@ export function envProblems(
       );
   };
   need("REALTIME_SECRET");
+  // Only during a key change; when present it is held to the same standard.
+  if (service === "realtime" && env.REALTIME_SECRET_PREVIOUS) {
+    need("REALTIME_SECRET_PREVIOUS");
+    if (env.REALTIME_SECRET_PREVIOUS === env.REALTIME_SECRET)
+      problems.push("REALTIME_SECRET_PREVIOUS is the same as REALTIME_SECRET");
+  }
   if (service === "web") need("BETTER_AUTH_SECRET");
   // Decrypts webhook and chat URLs (Phase 8); the worker delivers, the web app stores.
   if (service !== "realtime") need("INTEGRATION_SECRET");

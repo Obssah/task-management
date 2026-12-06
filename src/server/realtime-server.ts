@@ -12,6 +12,8 @@ import { verifyRealtimeToken } from "./realtime-token";
 export interface RealtimeOptions {
   redisUrl: string;
   secret: string;
+  /** Also accepted while REALTIME_SECRET changes (REALTIME_SECRET_PREVIOUS). */
+  previousSecret?: string;
   corsOrigin: string;
   prisma?: PrismaClient;
 }
@@ -55,10 +57,11 @@ export async function createRealtimeServer(
     adapter: createAdapter(pub, sub),
   });
 
+  const secrets = opts.previousSecret ? [opts.secret, opts.previousSecret] : [opts.secret];
   io.use((socket, next) => {
     const token =
       typeof socket.handshake.auth?.token === "string" ? socket.handshake.auth.token : "";
-    const userId = verifyRealtimeToken(token, opts.secret);
+    const userId = verifyRealtimeToken(token, secrets);
     if (!userId) return next(new Error("unauthorized"));
     socket.data.userId = userId;
     next();
