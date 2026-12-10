@@ -13,7 +13,8 @@ Notion-style task management system for [COMPANY], following this spec.
 - One organization per deployment. Keep `org_id` on every table.
 - Web app, fully responsive, installable as a PWA. No native mobile apps.
 - Release 1 = phases 0-6. Release 2 = phases 7-9.
-- Out of scope: screenshots, keystroke or mouse monitoring, GPS, payroll, invoicing.
+- Out of scope: screenshots, keystroke or mouse monitoring, continuous location tracking,
+  payroll, invoicing. Location is read only at the moment of an attendance punch (§15).
 
 # TECH STACK (decided; change only with a DECISIONS.md entry)
 - Next.js (App Router) + TypeScript (strict) + Tailwind + shadcn/ui; dark/light; responsive
@@ -571,6 +572,101 @@ lists its migrations and any manual steps (there should be none).
 - Deploy while users hold running timers and open realtime connections → timers unaffected,
   clients reconnect and re-sync (§13.4)
 - Rollback to the previous image after a migration ran → previous image still works (§13.4)
+
+# 15. ATTENDANCE (after launch; behind the `attendance` feature flag)
+Signing in works from anywhere. Being at work is recorded only by an attendance punch, and a
+punch is accepted only when it proves the person, the place and the time.
+
+## 15.1 Punches
+- Four punches a day, in this order: clock in, lunch out, lunch back, clock out. Lunch is
+  optional: clock out is allowed straight after clock in. The server enforces the order.
+- The time of a punch is the server's clock. The client never sends a time.
+- Punches are append-only: no update of who, when or which punch, and no delete, for anyone
+  including Admins (enforced in the database). A correction adds a new punch and marks the old
+  one superseded (§15.6).
+- Each punch stores: server time, office, latitude, longitude, accuracy, distance from the
+  office pin, device, IP address, user agent, check results, flags and a photo.
+- A day belongs to the local date of its clock in, in the person's timezone, so a shift that
+  crosses midnight is one day.
+
+## 15.2 Proving the place
+- An Admin sets each office's pin (latitude, longitude) and radius in metres.
+- Entrance code: a screen at the office entrance shows a QR code that changes every 30
+  seconds. It holds a link to the punch page with the office and a short code. The code is
+  derived on the server from a per-office secret and the 30-second step; the secret never
+  leaves the server. The current and the previous code are accepted, nothing older.
+- The entrance screen is paired by an Admin with a one-time link, signs in with its own token,
+  can show codes and nothing else, and can be revoked.
+- Location: the phone reports its position and accuracy with the punch.
+  - Clearly outside (distance minus accuracy is more than the radius) → refused.
+  - Accuracy worse than the organisation's limit (default 100 m) → accepted and flagged.
+- All four punches need both the entrance code and the location.
+
+## 15.3 Proving the person
+- Attendance phone: each person registers one phone by creating a passkey on it while signed
+  in. It stays pending until their reporting manager or an Admin approves it. A replacement
+  goes through the same approval and revokes the old phone.
+- Every punch needs a passkey check with user verification (the phone's fingerprint, face or
+  screen lock) on the approved phone. A password or a session alone can never punch.
+- Every punch needs a photo taken by the front camera at that moment (no gallery). The
+  reviewer sees it beside the person's earlier photos. No automatic face matching.
+- Refused when: no approved phone, passkey check fails, or no photo.
+
+## 15.4 Field work
+- A reporting manager or an Admin grants a field permit for a date range, with a reason.
+- On a permitted day the person may punch away from the office: passkey and photo are still
+  required and the location is recorded, but the entrance code and the office radius are not
+  checked. These punches are marked as field punches.
+
+## 15.5 Rules and calculation
+- The schedule is the person's working days and hours (§0 defaults) with organisation
+  holidays and leave. Organisation rules: grace period (default 10 minutes), lunch length
+  (default 60 minutes), longest lunch before it is flagged, accuracy limit, photo retention.
+- Per day: late minutes (after the grace period), early-leave minutes, lunch minutes, worked
+  minutes (lunch excluded), overtime minutes; state open, complete, incomplete, absent, leave
+  or holiday.
+- No clock out by a set time after the scheduled end → the day is closed as incomplete and the
+  person is asked for a correction. A working day with no punch, no leave and no permit →
+  absent.
+
+## 15.6 Corrections and review
+- A person asks to add or change a punch with a time and a reason; their reporting manager
+  (else Admins) approves or rejects with a comment. Nobody approves their own.
+- A manager may record a punch for a report (phone lost, dead battery) the same way, with a
+  reason.
+- Flags never block: weak accuracy, the same coordinates on many punches, impossible travel
+  between punches, a punch far outside the schedule, a long lunch. Flagged punches wait in a
+  review list for the manager, who accepts or rejects them; a rejected punch does not count.
+- Every punch, approval, correction, permit and phone change is in the audit log (§6.3).
+
+## 15.7 Who sees what
+- A person: their own punches, photos, days and requests.
+- A reporting manager: the same for their direct reports, a live board (in, at lunch, out,
+  late, absent, field), the review list and approvals.
+- Admins: everyone, plus offices, rules, entrance screens and the monthly export
+  (CSV, XLSX, PDF).
+- Guests have no attendance.
+
+## 15.8 Notifications
+Reminder to clock in (after the grace period on a working day), missing clock out, a flagged
+punch (to the manager), correction requested and decided, phone waiting for approval and
+decided. All respect quiet hours (§8).
+
+## 15.9 Privacy
+- Location is read only when a punch is made. No tracking between punches.
+- Photos are visible to the person, their reporting manager and Admins only, are deleted after
+  the retention period (default 90 days) and are removed on erasure.
+- A notice explaining what is recorded and who sees it is accepted before the first punch.
+
+## 15.10 Edge cases (each needs a test)
+- Two punches sent at once → one is recorded.
+- Entrance code older than one step, or for another office → refused.
+- Punch across midnight, timezone change or daylight-saving change → one day, correct minutes.
+- Phone revoked or replaced during the day → the next punch needs the approved phone.
+- Manager is the requester of a correction → goes to Admins.
+- Person deactivated with an open day → day closed as incomplete.
+- Holiday or leave day with punches → punches kept, day counted as worked.
+- Photo expired → the punch remains, the photo is gone.
 
 # BUILD ORDER
 Each phase starts with its screens built on sample data and reviewed, and ends with: all CI
