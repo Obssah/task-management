@@ -76,6 +76,11 @@ export const ENTRY_POINTS: Record<string, Guard> = {
   // Entrance screen: pairing token (SHA-256 stored) → current code of its office only;
   // revoked, archived or flag off → 404.
   "src/app/api/attendance/display/route.ts": "token",
+  // Only a shell: it asks the route above for codes with the token in its address.
+  "src/app/display/[token]/page.tsx": "token",
+  "src/app/(app)/admin/attendance-actions.ts": {
+    policy: "offices and rules services: attendanceGate + Admin, same organisation; audited",
+  },
   // Own attendance phone only: notice, passkey registration (stays pending until the
   // reporting manager or an Admin approves it through the device service).
   "src/app/api/attendance/device/route.ts": "session",

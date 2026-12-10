@@ -53,6 +53,7 @@ import {
   punchPhoto,
   type PunchInput,
 } from "@/server/attendance/punch";
+import { attendanceRules, saveAttendanceRules } from "@/server/attendance/rules";
 import { attendanceAccess } from "@/server/attendance/scope";
 import { setFlag } from "@/server/integrations/settings";
 import { buildExport, requestExport } from "@/server/kpi/exports";
@@ -236,6 +237,39 @@ describe("offices and entrance screens (§15.2)", () => {
         code: entranceCode(branchSecret, other.id, codeStep(now)),
       }),
     ).toMatchObject({ ok: false, code: "CODE" });
+  });
+});
+
+describe("rules (§15.5)", () => {
+  it("only Admins see and change them, within limits, and every change is audited", async () => {
+    const admin = await h.me("admin");
+    expect(await attendanceRules(await h.me("boss"))).toBeNull();
+    const before = (await attendanceRules(admin))!;
+    expect(await saveAttendanceRules(await h.me("boss"), before)).toMatchObject({
+      ok: false,
+      code: "FORBIDDEN",
+    });
+    for (const bad of [
+      { graceMin: -1 },
+      { graceMin: 2.5 },
+      { graceMin: Number.NaN },
+      { lunchMaxMin: 5 },
+      { accuracyM: 5_000 },
+      { autoCloseMin: 0 },
+      { photoDays: 0 },
+    ])
+      expect(await saveAttendanceRules(admin, { ...before, ...bad })).toMatchObject({
+        code: "INVALID",
+      });
+    expect(await attendanceRules(admin)).toEqual(before);
+
+    expect((await saveAttendanceRules(admin, { ...before, graceMin: 17 })).ok).toBe(true);
+    expect(await attendanceRules(admin)).toEqual({ ...before, graceMin: 17 });
+    const log = await prisma.auditLog.findFirstOrThrow({
+      where: { orgId: admin.orgId, action: "attendance.rules" },
+    });
+    expect(log.changes).toMatchObject({ from: before, to: { graceMin: 17 } });
+    expect((await saveAttendanceRules(admin, before)).ok).toBe(true);
   });
 });
 

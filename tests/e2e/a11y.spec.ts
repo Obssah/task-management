@@ -44,6 +44,7 @@ const signedIn = () => {
     "/admin?section=users",
     "/admin?section=workspaces",
     "/admin?section=tracking",
+    "/admin?section=attendance",
     "/admin?section=activity",
     "/admin?section=audit",
     "/settings/my-data",
@@ -64,6 +65,7 @@ const SIGNED_OUT = [
   "/forgot-password",
   "/reset-password",
   "/invite/not-a-real-token",
+  "/display/not-a-real-token",
 ];
 
 for (const scheme of ["light", "dark"] as const) {
@@ -71,8 +73,8 @@ for (const scheme of ["light", "dark"] as const) {
     test.use({ colorScheme: scheme });
 
     test("signed-in screens @mobile", async ({ page }) => {
-      // One test over ~20 pages (ids exist only after global setup, so they can't be split).
-      test.setTimeout(150_000);
+      // One test over ~40 pages (ids exist only after global setup, so they can't be split).
+      test.setTimeout(300_000);
       for (const path of signedIn()) await check(page, path);
     });
 

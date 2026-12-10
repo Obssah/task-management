@@ -795,3 +795,11 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
 - The privacy notice and the privacy page mention location and photos only where attendance
   is switched on, and then say exactly when they are taken. "Download my data" includes the
   person's attendance.
+- The entrance screen is a public page whose address holds its key, like an invitation link:
+  a tablet at the door has nobody to sign in. The key is stored as a hash, opens nothing but
+  the codes of that one office, and stops when an Admin removes the screen. The page works
+  from the server's clock and hides a code once it has stopped working.
+- An office's pin is typed or taken from the device's location. There is no map: it would send
+  the office's position to an outside map service, for a pin that is set once and that map
+  apps already copy in this format.
+- `attendanceLunchMin` is not on the rules form, because nothing is calculated from it.

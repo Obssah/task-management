@@ -132,6 +132,7 @@ const NAME: Record<ExportKind, string> = {
 
 export interface ExportRow {
   id: string;
+  kind: ExportKind;
   name: string;
   format: ExportFormat;
   state: "QUEUED" | "RUNNING" | "DONE" | "FAILED" | "EXPIRED";
@@ -160,6 +161,7 @@ export async function listExports(viewer: CurrentUser, now = new Date()): Promis
   });
   return rows.map((r) => ({
     id: r.id,
+    kind: cleanParams(r.params)?.kind ?? "dashboard",
     name: r.fileName ?? NAME[cleanParams(r.params)?.kind ?? "dashboard"],
     format: r.format,
     state: r.state === "DONE" && r.expiresAt && r.expiresAt <= now ? "EXPIRED" : r.state,
