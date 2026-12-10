@@ -9,12 +9,15 @@ export interface RecordingSwitches {
   loginActivity: boolean;
   auditRetentionDays: number;
   activityRetentionDays: number;
+  /** §15.9, where attendance is switched on: how long punch photos are kept. */
+  attendancePhotoDays?: number | null;
 }
 
 const years = (d: number) =>
   d % 365 === 0 ? `${d / 365} year${d === 365 ? "" : "s"}` : `${d} days`;
 
 export function WhatWeRecord({ s }: { s: RecordingSwitches }) {
+  const attendance = s.attendancePhotoDays ?? null;
   const rows: { what: string; detail: string; on: boolean }[] = [
     {
       what: "Your work",
@@ -43,6 +46,15 @@ export function WhatWeRecord({ s }: { s: RecordingSwitches }) {
       detail: "When you last signed in and when you last had the app open.",
       on: s.loginActivity,
     },
+    ...(attendance === null
+      ? []
+      : [
+          {
+            what: "Attendance",
+            detail: `Each time you clock in or out or take lunch: the time, your phone’s location at that moment, a photo from its front camera, the phone and its IP address. Photos are deleted after ${attendance} days.`,
+            on: true,
+          },
+        ]),
     {
       what: "Audit log",
       detail:
@@ -81,8 +93,9 @@ export function WhatWeRecord({ s }: { s: RecordingSwitches }) {
           What is never recorded
         </h2>
         <p className="text-fg-muted">
-          No screenshots, no keystrokes or mouse movement, no location, and nothing outside this
-          app.
+          No screenshots, no keystrokes or mouse movement,{" "}
+          {attendance === null ? "no location" : "no location except at the moment you punch"}, and
+          nothing outside this app.
         </p>
       </section>
       <section aria-labelledby="who-h">
@@ -97,6 +110,12 @@ export function WhatWeRecord({ s }: { s: RecordingSwitches }) {
             Activity (when you opened a task, “seen by”, sign-in activity) is shown only to Admins,
             the managers of workspaces you belong to, and people above you in the reporting line.
           </li>
+          {attendance !== null && (
+            <li>
+              Attendance, including punch photos and locations, is shown only to you, your reporting
+              manager and Admins.
+            </li>
+          )}
           <li>
             Nobody sees anything from a restricted workspace unless they are a member of it, Admins
             included.

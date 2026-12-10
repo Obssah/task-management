@@ -781,3 +781,17 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
   add a punch and mark the old one superseded, so the original record always remains.
 - Corrections copy the timesheet submit and decide pattern rather than the approval engine,
   which needs a task and a workspace.
+
+## D80. Attendance screens
+
+- The server lead built A5 to A7, which are in Obssah's lane; Obssah reviews them and may
+  restyle them.
+- The entrance code opens `/attendance/punch` in the phone's own browser, so no scanner is
+  needed in the app. The camera and the location start as the page opens, because the code is
+  good for under a minute; one tap takes the photo, asks for the fingerprint and sends it all.
+  Both stop as soon as the punch is recorded.
+- Punch photos are never loaded until someone asks for them: looking at another person's
+  photo is written to the audit log, so opening a list must not count as looking.
+- The privacy notice and the privacy page mention location and photos only where attendance
+  is switched on, and then say exactly when they are taken. "Download my data" includes the
+  person's attendance.

@@ -82,6 +82,12 @@ export const ENTRY_POINTS: Record<string, Guard> = {
   "src/app/api/attendance/photo/[punchId]/route.ts": {
     policy: "punchPhoto: canViewAttendance (self, reporting manager, Admin) else 404; audited",
   },
+  // Own attendance screens (§15.7): attendance flag and not a Guest, else 404; own rows only.
+  "src/app/(app)/attendance/page.tsx": {
+    policy: "myAttendance (attendanceGate, else 404): own day, month, requests and permits",
+  },
+  "src/app/(app)/attendance/phone/page.tsx": { policy: "myAttendance (attendanceGate, else 404)" },
+  "src/app/(app)/attendance/punch/page.tsx": { policy: "myAttendance (attendanceGate, else 404)" },
   // Managers' side (§15.4, §15.6, §15.7): every service call re-checks canManageAttendance
   // (reporting manager or Admin, same organisation) and never lets a person decide their own.
   "src/app/api/attendance/corrections/route.ts": {

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ListChecks } from "lucide-react";
 import { WhatWeRecord } from "@/components/privacy/what-we-record";
 import { prisma } from "@/server/db";
+import { isEnabled } from "@/server/flags";
 import { getCurrentUser } from "@/server/session";
 
 export const metadata: Metadata = { title: "Privacy" };
@@ -16,14 +17,17 @@ export default async function PrivacyPage() {
     where: user ? { id: user.orgId } : undefined,
     orderBy: { createdAt: "asc" },
     select: {
+      id: true,
       name: true,
       viewTracking: true,
       readReceipts: true,
       loginActivity: true,
       auditRetentionDays: true,
       activityRetentionDays: true,
+      attendancePhotoDays: true,
     },
   });
+  const attendance = !!org && (await isEnabled(org.id, "attendance"));
   const s = org ?? {
     name: "",
     viewTracking: true,
@@ -41,7 +45,9 @@ export default async function PrivacyPage() {
       <p className="text-fg-muted mt-1 mb-6 text-sm">
         What this task manager records about you, who can see it, and for how long.
       </p>
-      <WhatWeRecord s={s} />
+      <WhatWeRecord
+        s={{ ...s, attendancePhotoDays: attendance ? org.attendancePhotoDays : null }}
+      />
       <p className="text-fg-subtle mt-8 text-sm">
         <Link href="/" className="underline">
           Back to the app

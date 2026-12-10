@@ -1,7 +1,7 @@
 /**
  * Attendance punches (SPEC.md §15.1 to §15.3). GET: the person's current day and the punches
  * allowed next. PUT: the passkey challenge for a punch. POST: make the punch with the phone's
- * answer, a photo, the entrance code and the phone's location.
+ * answer, a photo, the phone's location and the entrance code (or `field` under a permit).
  */
 import { NextResponse } from "next/server";
 import { attendanceToday, beginPunch, punch, type PunchInput } from "@/server/attendance/punch";
@@ -68,6 +68,7 @@ export async function POST(req: Request) {
       accuracyM: Number(body.accuracyM),
       assertion: body.assertion,
       photo: String(body.photo ?? ""),
+      field: body.field === true,
     },
     {
       ip: req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,

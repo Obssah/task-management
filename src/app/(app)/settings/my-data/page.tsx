@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/ui/misc";
 import { WhatWeRecord } from "@/components/privacy/what-we-record";
 import { activitySettings } from "@/server/activity";
 import { prisma } from "@/server/db";
+import { isEnabled } from "@/server/flags";
 import { myData } from "@/server/privacy";
 import { requireUser } from "@/server/session";
 
@@ -24,7 +25,15 @@ const ROLE: Record<string, string> = {
 /** §6.2: everything recorded about the signed-in person, and a download of it. */
 export default async function MyDataPage() {
   const user = await requireUser();
-  const [d, settings] = await Promise.all([myData(user), activitySettings(prisma, user.orgId)]);
+  const [d, settings, attendance, org] = await Promise.all([
+    myData(user),
+    activitySettings(prisma, user.orgId),
+    isEnabled(user.orgId, "attendance"),
+    prisma.organization.findUniqueOrThrow({
+      where: { id: user.orgId },
+      select: { attendancePhotoDays: true },
+    }),
+  ]);
   const h = Math.floor(d.time.minutes / 60);
   return (
     <div className="flex min-h-full flex-col">
@@ -129,7 +138,9 @@ export default async function MyDataPage() {
           </ul>
         </section>
 
-        <WhatWeRecord s={settings} />
+        <WhatWeRecord
+          s={{ ...settings, attendancePhotoDays: attendance ? org.attendancePhotoDays : null }}
+        />
       </div>
     </div>
   );

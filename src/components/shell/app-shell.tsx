@@ -24,6 +24,7 @@ export function AppShell({
   shared,
   favorites,
   recents,
+  attendance = false,
   unread = 0,
   sound = false,
 }: {
@@ -33,6 +34,8 @@ export function AppShell({
   shared: NavProject[];
   favorites: NavProject[];
   recents: LinkedTask[];
+  /** §15: attendance is switched on and this person has it. */
+  attendance?: boolean;
   unread?: number;
   sound?: boolean;
 }) {
@@ -93,6 +96,7 @@ export function AppShell({
               shared={shared}
               favorites={favorites}
               recents={recents}
+              attendance={attendance}
             />
           </aside>
           {drawerLoaded && (
@@ -104,6 +108,7 @@ export function AppShell({
               shared={shared}
               favorites={favorites}
               recents={recents}
+              attendance={attendance}
             />
           )}
           <div className="flex min-w-0 flex-1 flex-col">
@@ -115,7 +120,12 @@ export function AppShell({
         </div>
         <RealtimeBridge />
         {paletteLoaded && (
-          <CommandPalette open={palette} onOpenChange={setPalette} workspaces={workspaces} />
+          <CommandPalette
+            open={palette}
+            onOpenChange={setPalette}
+            workspaces={workspaces}
+            attendance={attendance}
+          />
         )}
         {keysLoaded && <ShortcutsDialog open={keys} onOpenChange={setKeys} />}
       </LiveProvider>

@@ -133,6 +133,7 @@ export async function attendanceRecord(viewer: CurrentUser, userId: string, mont
     select: {
       id: true,
       date: true,
+      timezone: true,
       state: true,
       scheduledStart: true,
       scheduledEnd: true,
@@ -159,3 +160,9 @@ export async function attendanceRecord(viewer: CurrentUser, userId: string, mont
   });
   return { ok: true as const, userId, month, days };
 }
+
+/** One day of the monthly record, with its live punches. */
+export type RecordDay = Extract<
+  Awaited<ReturnType<typeof attendanceRecord>>,
+  { ok: true }
+>["days"][number];

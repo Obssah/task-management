@@ -8,6 +8,7 @@
  *
  * All demo users share the password in DEMO_PASSWORD. Refuses to run in production.
  */
+import { randomBytes } from "node:crypto";
 import { PrismaClient, type Prisma, type Priority } from "@prisma/client";
 import { hashPassword } from "../src/server/passwords";
 import { snapshotOrg } from "../src/server/kpi/facts";
@@ -258,6 +259,13 @@ async function reset() {
   await prisma.taskActivity.deleteMany({ where: { orgId: org } });
   await prisma.descriptionRevision.deleteMany({ where: { orgId: org } });
   await prisma.leave.deleteMany({ where: { orgId: org } });
+  // Attendance (§15). Punches are append-only, so old days stay behind, unreachable once their
+  // people are gone; everything else goes. Entrance screens cascade with their office.
+  await prisma.attendancePhoto.deleteMany({ where: { orgId: org } });
+  await prisma.attendanceDevice.deleteMany({ where: { orgId: org } });
+  await prisma.attendanceCorrection.deleteMany({ where: { orgId: org } });
+  await prisma.fieldPermit.deleteMany({ where: { orgId: org } });
+  await prisma.office.deleteMany({ where: { orgId: org } });
   // Time tracking (phase 5).
   await prisma.timer.deleteMany({ where: { orgId: org } });
   await prisma.estimateChange.deleteMany({ where: { orgId: org } });
@@ -444,12 +452,26 @@ async function main() {
       // Phase 8: Release 2 features on for the demo organisation (an environment still has to
       // offer them through FEATURE_FLAGS).
       await tx.featureFlag.createMany({
-        data: ["api", "webhooks", "automations", "chat", "calendar", "imports"].map((key) => ({
+        data: ["api", "webhooks", "automations", "chat", "calendar", "imports", "attendance"].map(
+          (key) => ({
+            orgId: DEMO_ORG_ID,
+            key,
+            enabled: true,
+            updatedById: ids.abebe,
+          }),
+        ),
+      });
+      // §15: one office to punch at. People register their own phones.
+      await tx.office.create({
+        data: {
           orgId: DEMO_ORG_ID,
-          key,
-          enabled: true,
-          updatedById: ids.abebe,
-        })),
+          name: "Head office",
+          latitude: 9.0108,
+          longitude: 38.7613,
+          radiusM: 100,
+          timezone: "Africa/Addis_Ababa",
+          qrSecret: randomBytes(32).toString("base64url"),
+        },
       });
       await seedActivity(tx, ids, taskIds);
       // §9: sixteen weeks of finished work for the dashboard and scorecards.

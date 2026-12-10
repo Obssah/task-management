@@ -36,6 +36,7 @@ import {
   runClockInReminders,
   runPhotoRetention,
 } from "@/server/attendance/jobs";
+import { myAttendance } from "@/server/attendance/me";
 import { site } from "@/server/attendance/passkey";
 import { grantPermit, listPermits, revokePermit } from "@/server/attendance/permits";
 import { flaggedPunches, reviewPunch, reviewQueue } from "@/server/attendance/review";
@@ -46,8 +47,10 @@ import {
   punchPhoto,
   type PunchInput,
 } from "@/server/attendance/punch";
+import { attendanceAccess } from "@/server/attendance/scope";
 import { setFlag } from "@/server/integrations/settings";
 import { buildExport, requestExport } from "@/server/kpi/exports";
+import { myDataExport } from "@/server/privacy";
 import { jpeg, Phone } from "../support/phone";
 import { prisma, setup, type Harness } from "./collab-fixtures";
 
@@ -1071,6 +1074,54 @@ describe("review list and board (§15.6, §15.7)", () => {
       ok: false,
       code: "FORBIDDEN",
     });
+  });
+});
+
+describe("a person's own screens (§15.7, §15.9)", () => {
+  it("shows today, the phone and whether a permit covers the day", async () => {
+    const now = at("10:00", "2027-03-02");
+    const before = await myAttendance(await h.me("abel"), now);
+    expect(before).toMatchObject({
+      ok: true,
+      me: { noticeAccepted: false, active: null, pending: null, fieldToday: false, photoDays: 90 },
+    });
+    await register("abel");
+    expect(await myAttendance(await h.me("abel"), now)).toMatchObject({
+      me: { noticeAccepted: true, active: null, pending: { label: "Test phone" } },
+    });
+    const permit = await grantPermit(
+      await h.me("admin"),
+      {
+        userId: h.users.abel!,
+        startDate: "2027-03-02",
+        endDate: "2027-03-02",
+        reason: "Site visit",
+      },
+      now,
+    );
+    expect(permit.ok).toBe(true);
+    expect(await myAttendance(await h.me("abel"), now)).toMatchObject({ me: { fieldToday: true } });
+    expect(await myAttendance(await h.me("abel"), at("10:00", "2027-03-03"))).toMatchObject({
+      me: { fieldToday: false },
+    });
+    expect(await myAttendance(await h.me("guest"), now)).toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("menus follow the role: Guests nothing, managers the team", async () => {
+    expect(await attendanceAccess(await h.me("guest"))).toEqual({ on: false, manages: false });
+    expect(await attendanceAccess(await h.me("abel"))).toEqual({ on: true, manages: false });
+    expect(await attendanceAccess(await h.me("boss"))).toEqual({ on: true, manages: true });
+    expect(await attendanceAccess(await h.me("admin"))).toEqual({ on: true, manages: true });
+  });
+
+  it("“Download my data” holds the person's punches and places, and nobody else's", async () => {
+    const data = await myDataExport(await h.me("sara"));
+    const punches = data.attendance.days.flatMap((d) => d.punches);
+    expect(punches.length).toBeGreaterThan(0);
+    expect(punches.some((p) => p.latitude !== null)).toBe(true);
+    const mine = await prisma.attendancePunch.count({ where: { userId: h.users.sara } });
+    expect(punches).toHaveLength(mine);
+    expect(data.attendance.phones.length).toBeGreaterThan(0);
   });
 });
 

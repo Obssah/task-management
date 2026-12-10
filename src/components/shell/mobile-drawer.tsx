@@ -13,6 +13,7 @@ export default function MobileDrawer({
   shared,
   favorites,
   recents,
+  attendance,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -21,6 +22,7 @@ export default function MobileDrawer({
   shared: NavProject[];
   favorites: NavProject[];
   recents: LinkedTask[];
+  attendance?: boolean;
 }) {
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
@@ -35,6 +37,7 @@ export default function MobileDrawer({
             shared={shared}
             favorites={favorites}
             recents={recents}
+            attendance={attendance}
             onNavigate={() => onOpenChange(false)}
           />
         </D.Content>
