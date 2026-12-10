@@ -725,6 +725,12 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
   every phone browser).
 - Mixed strictness (owner's choice): identity failures and "clearly outside" refuse; weak
   accuracy is accepted and flagged.
+- A reading vaguer than 500 m is refused with "try again near a window": without that limit
+  a phone 5 km away reporting an accuracy of 6 km would pass as merely weak.
+- The "same coordinates" flag needs five identical readings running, more than a day's
+  punches: a Wi-Fi position indoors can repeat exactly for a while, a satellite one never does.
+- A day still open six hours after its scheduled end is closed as incomplete the next time
+  the person punches (and by a job in A4). No clock out is invented.
 
 ## D78. Attendance: passkeys on one approved phone, checked on every punch
 

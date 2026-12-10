@@ -13,6 +13,7 @@ export const FLAGS = {
   chat: { label: "Slack and Teams notifications", workspace: true },
   calendar: { label: "Calendar feed", workspace: false },
   imports: { label: "Imports (CSV, Trello, Notion)", workspace: true },
+  attendance: { label: "Attendance (clock in and out at the office)", workspace: false },
 } as const;
 export type FlagKey = keyof typeof FLAGS;
 export const FLAG_KEYS = Object.keys(FLAGS) as FlagKey[];
