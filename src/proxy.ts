@@ -19,6 +19,8 @@ const PUBLIC = [
   // Token-authenticated (§10): personal API tokens and private calendar links, never cookies.
   "/api/v1",
   "/api/calendar",
+  // The office entrance screen (§15.2): its own pairing token, never cookies.
+  "/api/attendance/display",
 ];
 
 export function proxy(request: NextRequest) {

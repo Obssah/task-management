@@ -113,6 +113,30 @@ missing, shorter than 32 characters or a placeholder, or if `AUTH_RATE_LIMIT=off
 (`src/server/env-check.ts`). Set `REDIS_URL` for the web process too: it holds the per-person
 rate limits.
 
+## Attendance (SPEC.md §15)
+
+Off until an Admin switches the `attendance` feature on (it must also be listed in
+`FEATURE_FLAGS`). It needs HTTPS: phones refuse the camera, location and passkeys without it.
+
+- **Passkeys are tied to the site address.** They are made for the host in `APP_URL`. If
+  that host changes, every registered phone stops working and each person registers again,
+  so settle the address before people enrol.
+- **Entrance screen.** An Admin creates the office (pin and radius), then pairs a screen and
+  gets a link that is shown once. Open it on the device at the entrance and leave it on. The
+  code changes every 30 seconds, so the device needs the network and a correct clock. A lost
+  or replaced device: revoke the screen and pair a new one.
+- **Server clock.** Punch times come from the server only. Keep the hosts on NTP.
+- **Worker.** The `attendance` job runs every five minutes: clock-in reminders, closing days
+  with no clock out, marking absences, deleting expired photos. If the worker is down for
+  more than three days, absences for the missed days are not filled in afterwards; managers
+  record those days as corrections.
+- **Photos** are stored in the database (`attendance_photos`) and deleted after the
+  organisation's retention period (90 days by default). They are in the backups until those
+  rotate out.
+- **Records cannot be edited.** A database trigger refuses deleting a punch, or changing who
+  made it, when, where or which punch it is, including from a database console. Fix a wrong
+  punch with a correction in the app.
+
 ## Key rotation
 
 - `REALTIME_SECRET`, without dropping live updates. The web app signs a 5-minute token with

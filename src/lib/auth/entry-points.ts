@@ -67,6 +67,39 @@ export const ENTRY_POINTS: Record<string, Guard> = {
       "service: taskWhere + commentWhere(actor) + can(task.comment|writeManagerComment|manageFollowUps); inbox rows re-checked; approvals: approverIds, never requester",
   },
   "src/app/api/push/route.ts": "session",
+  // Attendance (§15): attendance flag, no Guests, own punches only; the entrance code and
+  // the office radius are checked by the punch service, the time is the server's.
+  "src/app/api/attendance/route.ts": {
+    policy:
+      "identityGate (flag, not Guest, notice) + own day only; punch: approved phone's passkey + photo + entrance code + geofence",
+  },
+  // Entrance screen: pairing token (SHA-256 stored) → current code of its office only;
+  // revoked, archived or flag off → 404.
+  "src/app/api/attendance/display/route.ts": "token",
+  // Own attendance phone only: notice, passkey registration (stays pending until the
+  // reporting manager or an Admin approves it through the device service).
+  "src/app/api/attendance/device/route.ts": "session",
+  "src/app/api/attendance/photo/[punchId]/route.ts": {
+    policy: "punchPhoto: canViewAttendance (self, reporting manager, Admin) else 404; audited",
+  },
+  // Managers' side (§15.4, §15.6, §15.7): every service call re-checks canManageAttendance
+  // (reporting manager or Admin, same organisation) and never lets a person decide their own.
+  "src/app/api/attendance/corrections/route.ts": {
+    policy:
+      "own requests; record/decide: canManageAttendance, never own; unknown or foreign id → 404",
+  },
+  "src/app/api/attendance/permits/route.ts": {
+    policy: "own permits + managedPeople; grant/revoke: canManageAttendance, own only Super Admin",
+  },
+  "src/app/api/attendance/review/route.ts": {
+    policy: "managedPeople only; punch review and phone decisions: canManageAttendance, never own",
+  },
+  "src/app/api/attendance/board/route.ts": {
+    policy: "managedPeople: direct reports, or everyone for Admins",
+  },
+  "src/app/api/attendance/record/route.ts": {
+    policy: "canViewAttendance (self, reporting manager, Admin) else 404",
+  },
   "src/app/actions/time.ts": {
     policy:
       "service: taskWhere(actor) + can(task.trackTime|task.correctTime|task.setTrackingOverride); timers and entries own-only unless correcting; timesheets: self, reporting manager or Admin, restricted tasks merged",

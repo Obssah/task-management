@@ -15,6 +15,7 @@ import { pdf, type PdfSection } from "@/lib/pdf";
 import { localDate } from "@/lib/domain/timer";
 import { addDays, atLocal } from "@/lib/domain/working-time";
 import { csv, xlsx } from "@/lib/xlsx";
+import { attendanceExport, MONTH } from "../attendance/export";
 import { recordEvent } from "../audit";
 import { loadCurrentUser, type CurrentUser } from "../current-user";
 import { prisma } from "../db";
@@ -32,12 +33,14 @@ export const EXPORT_TTL_DAYS = 7;
 const FORMATS: readonly ExportFormat[] = ["CSV", "XLSX", "PDF"];
 const MAX_PENDING = 5;
 
-export type ExportKind = "dashboard" | "scorecard";
+export type ExportKind = "dashboard" | "scorecard" | "attendance";
 export interface ExportParams {
   kind: ExportKind;
   filters?: ReportFilters;
   /** Scorecard subject. */
   userId?: string;
+  /** §15.7 the attendance month, YYYY-MM. */
+  month?: string;
 }
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -47,6 +50,10 @@ const str = (v: unknown) => (typeof v === "string" && v.length <= 64 ? v : null)
 /** Keep only the filter keys reports understand, as short strings. */
 export function cleanParams(raw: unknown): ExportParams | null {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  if (o.kind === "attendance")
+    return typeof o.month === "string" && MONTH.test(o.month)
+      ? { kind: "attendance", month: o.month }
+      : null;
   const kind = o.kind === "scorecard" ? "scorecard" : o.kind === "dashboard" ? "dashboard" : null;
   if (!kind) return null;
   if (kind === "scorecard") return { kind, userId: str(o.userId) ?? undefined };
@@ -83,6 +90,9 @@ export async function requestExport(
     return { ok: false, error: "Pick CSV, XLSX or PDF." };
   const params = cleanParams(rawParams);
   if (!params) return { ok: false, error: "Unknown report." };
+  // §15.7: the attendance export is for Admins, and only where attendance is switched on.
+  if (params.kind === "attendance" && !(await attendanceExport(viewer, params.month!)))
+    return { ok: false, error: "Unknown report." };
   const pending = await prisma.exportJob.count({
     where: { userId: viewer.id, state: { in: ["QUEUED", "RUNNING"] } },
   });
@@ -114,6 +124,12 @@ export async function requestExport(
   return { ok: true, id: job.id };
 }
 
+const NAME: Record<ExportKind, string> = {
+  dashboard: "Dashboard",
+  scorecard: "Scorecard",
+  attendance: "Attendance",
+};
+
 export interface ExportRow {
   id: string;
   name: string;
@@ -144,7 +160,7 @@ export async function listExports(viewer: CurrentUser, now = new Date()): Promis
   });
   return rows.map((r) => ({
     id: r.id,
-    name: r.fileName ?? (cleanParams(r.params)?.kind === "scorecard" ? "Scorecard" : "Dashboard"),
+    name: r.fileName ?? NAME[cleanParams(r.params)?.kind ?? "dashboard"],
     format: r.format,
     state: r.state === "DONE" && r.expiresAt && r.expiresAt <= now ? "EXPIRED" : r.state,
     error: r.error,
@@ -332,6 +348,14 @@ export async function buildExport(
   now: Date,
 ): Promise<{ fileName: string; data: Buffer } | null> {
   const ext = format.toLowerCase();
+  if (params.kind === "attendance") {
+    const a = await attendanceExport(user, params.month ?? "");
+    if (!a) return null;
+    return {
+      fileName: `attendance-${params.month}.${ext}`,
+      data: render(format, a.title, a.subtitle, a.sections),
+    };
+  }
   if (params.kind === "scorecard") {
     const v = await getScorecard(user, params.userId ?? null, now);
     if (!v) return null;

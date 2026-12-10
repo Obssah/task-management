@@ -18,6 +18,8 @@ export const LIMITS = {
   api: 600,
   /** Automation runs per rule (§10: rate-limited). */
   automation: 60,
+  /** Attendance punches (§15): four a day is normal; this leaves room for retries. */
+  punch: 20,
 } as const;
 export type LimitName = keyof typeof LIMITS;
 

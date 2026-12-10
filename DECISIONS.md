@@ -706,3 +706,78 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
 
 - The run context gained `quiet`: still audited, still live on open boards, but `notify()`
   and the integration event are skipped. Only imports use it.
+
+## D76. Attendance: location only at the moment of a punch
+
+- SPEC §0 listed GPS as out of scope. The owner asked (2026-12-10) for attendance that proves
+  a person is at the office, so §0 now excludes continuous location tracking and §15 reads the
+  location once per punch.
+- Alternatives: office network address only (the office line has no fixed address); no
+  location at all (anyone could punch from home).
+
+## D77. Attendance: an entrance code and the location, both
+
+- A phone's location can be faked, so it is never the only proof of place. The entrance
+  screen shows a code that changes every 30 seconds; a photo of it sent to someone at home
+  expires before it can be used.
+- The code is a link the phone's own camera opens, so no scanner library and no camera
+  permission is needed to read it. Alternative: scanning inside the app (not supported by
+  every phone browser).
+- Mixed strictness (owner's choice): identity failures and "clearly outside" refuse; weak
+  accuracy is accepted and flagged.
+- A reading vaguer than 500 m is refused with "try again near a window": without that limit
+  a phone 5 km away reporting an accuracy of 6 km would pass as merely weak.
+- The "same coordinates" flag needs five identical readings running, more than a day's
+  punches: a Wi-Fi position indoors can repeat exactly for a while, a satellite one never does.
+- A day still open six hours after its scheduled end is closed as incomplete the next time
+  the person punches (and by a job in A4). No clock out is invented.
+
+## D78. Attendance: passkeys on one approved phone, checked on every punch
+
+- `@simplewebauthn/server` and `@simplewebauthn/browser` (MIT), used directly. Better Auth's
+  passkey plugin adds a way to sign in; attendance needs a fresh check with user verification
+  tied to one punch, which is not a sign-in.
+- One approved phone per person, approved by the reporting manager or an Admin, so someone
+  who knows a colleague's password cannot register their own phone.
+- A photo with every punch for spot checks. Automatic face matching was left out: more
+  sensitive data and more ways to refuse an honest person.
+- A passkey challenge is stored in the database, lives two minutes and is used once, so a
+  captured answer cannot be sent again. The place is checked before the challenge is used
+  up, so a refused location does not cost the person a second fingerprint.
+- Phones that sync passkeys through the maker's account can hold the same passkey on a second
+  device. That cannot be prevented from a web page, so it is recorded on the phone (`synced`)
+  for the approver to see, and the photo remains the check on who is holding it.
+- Looking at another person's punch photo is written to the audit log.
+- A correction never edits a punch. It adds a punch marked as a correction and points the old
+  one at it, so the first record is always there to read. The day must still be in order
+  after it (in, lunch out, lunch back, out), and days older than 62 days are closed.
+- A person's request waits for their reporting manager, else an Admin. A manager's own entry
+  for a report takes effect at once, with a reason. Nobody decides their own request or
+  reviews their own punch, Super Admin included; another Admin does it.
+- A punch rejected in review stays in the record but no longer counts, so the day becomes
+  incomplete until a correction replaces it.
+- A field permit covers at most 31 days and cannot be granted for days already past (those
+  need a correction). A field punch is asked for by the phone; without a permit it is
+  refused and never falls back to the office rules.
+- The worker runs the attendance jobs every five minutes. Reminders, absences and forgotten
+  days only concern people with an approved phone, so nobody is chased or marked absent
+  before they have set attendance up. A reminder is sent once a day, within two hours after
+  the grace period. Absences are looked for three days back, so a short worker stop leaves
+  no gap; a longer one is filled in by corrections.
+- A day is marked absent only once it can no longer be clocked into and closed normally
+  (the scheduled end plus the auto-close time). Leave and holidays get no row: the schedule
+  already says the person was not expected.
+- The monthly export is one more kind of report export (same queue, same seven-day link,
+  same audit entries), for Admins only. Rejected and replaced punches are left out of it.
+- Shared kiosk tablet: left out (owner's choice, own phones only). A manager records the
+  punch through a correction when a phone is unavailable.
+
+## D79. Attendance: photos in the database, punches append-only
+
+- Photos are small JPEGs (about 480 px) in their own table with an expiry, like
+  `ExportJob.data`: there is no file storage in this app, and the database is already backed
+  up and erased with the person. Alternative: object storage (one more service to run).
+- A database trigger refuses deletes and changes to who, when and which punch. Corrections
+  add a punch and mark the old one superseded, so the original record always remains.
+- Corrections copy the timesheet submit and decide pattern rather than the approval engine,
+  which needs a task and a workspace.
