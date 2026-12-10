@@ -142,7 +142,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: next-build }
       - run: tar -xf next-build.tar && rm next-build.tar
-      - run: pnpm exec playwright install --with-deps chromium
+      # Retried: the runner's package mirror is sometimes unreachable for a moment.
+      - run: for i in 1 2 3; do pnpm exec playwright install --with-deps chromium && exit 0; sleep 20; done; exit 1
       - run: pnpm db:deploy
       # Global setup resets the demo seed and signs in each demo role through the real API.
       - run: pnpm test:e2e
@@ -176,7 +177,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: next-build }
       - run: tar -xf next-build.tar && rm next-build.tar
-      - run: pnpm exec playwright install --with-deps chromium
+      # Retried: the runner's package mirror is sometimes unreachable for a moment.
+      - run: for i in 1 2 3; do pnpm exec playwright install --with-deps chromium && exit 0; sleep 20; done; exit 1
       - run: pnpm db:deploy
       - run: pnpm db:seed --reset
       - name: Start the app and sign in for measurement

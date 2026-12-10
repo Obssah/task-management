@@ -8,16 +8,34 @@ import { Providers } from "@/components/app/providers";
 
 /**
  * Inter, self-hosted (SPEC.md UI/UX). next/font preloads the Latin file and gives the fallback
- * font matching metrics, so the swap causes no layout shift or late repaint.
+ * font matching metrics, so the swap causes no layout shift or late repaint. One file per call:
+ * it measures only one of them, and the extended file has no a-z to measure (DECISIONS D81).
  */
 const inter = localFont({
-  src: [
-    { path: "./fonts/inter-latin-wght-normal.woff2", weight: "100 900", style: "normal" },
-    { path: "./fonts/inter-latin-ext-wght-normal.woff2", weight: "100 900", style: "normal" },
-  ],
+  src: "./fonts/inter-latin-wght-normal.woff2",
+  weight: "100 900",
+  style: "normal",
   variable: "--font-inter",
   display: "swap",
   preload: true,
+});
+
+/** Letters such as Ł, ő and ş: downloaded only by a page that shows one. */
+const interExt = localFont({
+  src: "./fonts/inter-latin-ext-wght-normal.woff2",
+  weight: "100 900",
+  style: "normal",
+  variable: "--font-inter-ext",
+  display: "swap",
+  preload: false,
+  adjustFontFallback: false,
+  declarations: [
+    {
+      prop: "unicode-range",
+      value:
+        "U+0100-0130, U+0132-0151, U+0154-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF",
+    },
+  ],
 });
 
 export const metadata: Metadata = {
@@ -38,7 +56,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   await connection();
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${interExt.variable}`} suppressHydrationWarning>
       <body>
         <Providers nonce={nonce}>{children}</Providers>
       </body>

@@ -803,3 +803,20 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
   the office's position to an outside map service, for a pin that is set once and that map
   apps already copy in this format.
 - `attendanceLunchMin` is not on the rules form, because nothing is calculated from it.
+
+## D81. Speed is measured on a connection that is really slow
+
+- Lighthouse used to load each page at full speed and estimate what 4G would give. On a local
+  server that estimate depends on whether a script happens to run before the first paint, and
+  it gave 0.7 s or 3 s for the same page. A different page failed CI each time, on code that
+  had just passed.
+- The check now slows the connection and the processor while the page loads
+  (`throttlingMethod: "devtools"`) and measures what happens. 122 page loads on GitHub's
+  runners all gave an LCP of 1.55 to 1.69 s. The budgets are unchanged; LCP reads about 1.6 s
+  where the estimate said 0.7 s, so it can't be compared with older reports.
+- Three runs per page instead of five (D28), because the results now vary by a few percent and
+  each run takes longer. The median still decides.
+- The new measurement found a real fault: text wrapped again when Inter arrived (layout shift
+  0.103 on the API documentation). `next/font` was given both Inter files in one call and took
+  the fallback's width from the extended one, which has no a-z. Each file now has its own call,
+  and the extended one (85 KB) is fetched only by a page that shows such a letter.

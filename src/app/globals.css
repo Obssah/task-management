@@ -173,7 +173,7 @@
   --radius-DEFAULT: var(--radius);
   --radius-md: var(--radius);
   --shadow-float: var(--shadow-float);
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter-ext), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --text-xs: 12px;
   --text-xs--line-height: 16px;
   --text-sm: 13px;
