@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { clock, dayLabel, flagText, instantOn, mins, shiftMonth } from "@/lib/attendance-view";
+import {
+  clock,
+  dayLabel,
+  deviceKind,
+  flagText,
+  instantOn,
+  mins,
+  shiftMonth,
+} from "@/lib/attendance-view";
 
 const TZ = "Africa/Addis_Ababa";
 
@@ -29,5 +37,20 @@ describe("attendance screens: times and words", () => {
     expect(mins(465)).toBe("7h 45m");
     expect(flagText("long_lunch")).toBe("Long lunch");
     expect(flagText("something_new")).toBe("something_new");
+  });
+});
+
+describe("what a phone was registered from", () => {
+  it("tells phones from computers, so the manager can spot a laptop", () => {
+    const kind = (ua: string | null) => deviceKind(ua);
+    expect(kind("Mozilla/5.0 (Linux; Android 15; Pixel 7) Chrome/153 Mobile")).toEqual({
+      name: "Android phone",
+      phone: true,
+    });
+    expect(kind("Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)").name).toBe("iPhone");
+    expect(kind("Mozilla/5.0 (iPad; CPU OS 19_0 like Mac OS X)").phone).toBe(false);
+    expect(kind("Mozilla/5.0 (Windows NT 10.0; Win64; x64)").phone).toBe(false);
+    expect(kind("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)").name).toBe("Mac");
+    expect(kind(null)).toEqual({ name: "Unknown device", phone: false });
   });
 });

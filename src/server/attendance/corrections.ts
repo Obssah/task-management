@@ -339,7 +339,7 @@ export async function decideCorrection(
 export async function listCorrections(viewer: CurrentUser) {
   if (await attendanceGate(viewer)) return { mine: [], toDecide: [] };
   const people = await managedPeople(viewer);
-  const names = new Map(people.filter((p) => p.id !== viewer.id).map((p) => [p.id, p.name]));
+  const names = new Map(people.filter((p) => p.id !== viewer.id).map((p) => [p.id, p]));
   const [mine, waiting] = await Promise.all([
     prisma.attendanceCorrection.findMany({
       where: { userId: viewer.id },
@@ -353,5 +353,12 @@ export async function listCorrections(viewer: CurrentUser) {
       orderBy: { createdAt: "asc" },
     }),
   ]);
-  return { mine, toDecide: waiting.map((r) => ({ ...r, person: names.get(r.userId)! })) };
+  return {
+    mine,
+    toDecide: waiting.map((r) => ({
+      ...r,
+      person: names.get(r.userId)!.name,
+      timezone: names.get(r.userId)!.timezone,
+    })),
+  };
 }

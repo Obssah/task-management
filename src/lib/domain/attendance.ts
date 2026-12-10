@@ -130,13 +130,15 @@ export function computeDay(d: DayInput): DayTotals {
   const lunchMin = lout && lin ? minutes(lout, lin) : 0;
   const workedMin = cin && cout ? Math.max(0, minutes(cin, cout) - lunchMin) : 0;
   const scheduled = d.scheduledStart && d.scheduledEnd;
+  // Someone who came in after the scheduled end has worked extra only since they came in.
+  const extraFrom = cin && scheduled && cin > d.scheduledEnd! ? cin : d.scheduledEnd;
   const late = scheduled && cin ? minutes(d.scheduledStart!, cin) : 0;
   return {
     lateMin: late > d.graceMin ? late : 0,
     earlyLeaveMin: scheduled && cout ? minutes(cout, d.scheduledEnd!) : 0,
     lunchMin,
     workedMin,
-    overtimeMin: scheduled ? (cout ? minutes(d.scheduledEnd!, cout) : 0) : workedMin,
+    overtimeMin: scheduled ? (cout ? minutes(extraFrom!, cout) : 0) : workedMin,
     complete: !!cin && !!cout && !!lout === !!lin,
   };
 }

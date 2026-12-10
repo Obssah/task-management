@@ -17,7 +17,7 @@ export default async function AttendancePhonePage() {
   return (
     <div>
       <PageHeader title="Attendance phone" />
-      <AttendanceTabs current="phone" manages={false} />
+      <AttendanceTabs current="phone" user={user} />
       <PhoneSetup
         noticeAccepted={noticeAccepted}
         photoDays={photoDays}

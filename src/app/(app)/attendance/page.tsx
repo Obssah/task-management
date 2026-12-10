@@ -54,7 +54,7 @@ export default async function AttendancePage({
           />
         }
       />
-      <AttendanceTabs current="mine" manages={false} />
+      <AttendanceTabs current="mine" user={user} />
       <TodayCard me={mine.me} />
 
       {permits.mine.length > 0 && (

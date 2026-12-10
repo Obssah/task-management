@@ -183,6 +183,13 @@ describe("day minutes (§15.5)", () => {
     });
   });
 
+  it("overtime never exceeds the time worked when someone comes in after hours", () => {
+    expect(day({ CLOCK_IN: "19:18", CLOCK_OUT: "20:00" })).toMatchObject({
+      workedMin: 42,
+      overtimeMin: 42,
+    });
+  });
+
   it("a night shift across midnight is one day", () => {
     const t = computeDay({
       punches: [

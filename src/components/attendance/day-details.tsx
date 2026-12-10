@@ -21,8 +21,17 @@ const REVIEW: Record<string, string> = {
 };
 
 /** Loaded only when asked for: looking at someone else's photo is written to the audit log. */
-export function PunchPhoto({ punchId, alt }: { punchId: string; alt: string }) {
-  const [state, setState] = useState<"hidden" | "shown" | "gone">("hidden");
+export function PunchPhoto({
+  punchId,
+  alt,
+  shown = false,
+}: {
+  punchId: string;
+  alt: string;
+  /** The viewer has already asked for it. */
+  shown?: boolean;
+}) {
+  const [state, setState] = useState<"hidden" | "shown" | "gone">(shown ? "shown" : "hidden");
   if (state === "hidden")
     return (
       <Button size="sm" onClick={() => setState("shown")}>
