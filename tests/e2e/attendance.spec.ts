@@ -6,13 +6,24 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import { codeStep, entranceCode } from "../../src/lib/domain/attendance-code";
-import { stateFor } from "./helpers";
+import { stateFor, USERS } from "./helpers";
 
 const DEMO_ORG_ID = "00000000-0000-4000-8000-000000000001";
 const OFFICE = { latitude: 9.0108, longitude: 38.7613 };
 
 const prisma = new PrismaClient();
 test.afterAll(() => prisma.$disconnect());
+// Daniel works around the clock here: a punch more than four hours outside someone's hours is
+// flagged for review, so with office hours this file would pass or fail by the time of day.
+test.beforeAll(async () => {
+  const { id, orgId } = await prisma.user.findUniqueOrThrow({ where: { email: USERS.member } });
+  const hours = { workDays: [0, 1, 2, 3, 4, 5, 6], workStartMin: 0, workEndMin: 1439 };
+  await prisma.notificationSettings.upsert({
+    where: { userId: id },
+    create: { userId: id, orgId, ...hours },
+    update: hours,
+  });
+});
 
 test.use({
   storageState: stateFor("member"),
