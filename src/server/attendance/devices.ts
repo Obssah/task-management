@@ -257,16 +257,20 @@ export async function decideDevice(
     );
 
   return prisma.$transaction(async (tx) => {
+    // One decision at a time per person. Nothing is touched unless this phone is still
+    // waiting: a second approval must not revoke the phone the first one made active.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"attendance:" + device.userId}))`;
+    const waiting = await tx.attendanceDevice.count({ where: { id: deviceId, state: "PENDING" } });
+    if (waiting === 0) return refuse("This phone has already been decided.", "CONFLICT");
     if (approve)
       await tx.attendanceDevice.updateMany({
         where: { userId: device.userId, state: "ACTIVE" },
         data: { state: "REVOKED", decidedAt: now },
       });
-    const done = await tx.attendanceDevice.updateMany({
-      where: { id: deviceId, state: "PENDING" },
+    await tx.attendanceDevice.update({
+      where: { id: deviceId },
       data: { state: approve ? "ACTIVE" : "REVOKED", decidedById: viewer.id, decidedAt: now },
     });
-    if (done.count === 0) return refuse("This phone has already been decided.", "CONFLICT");
     await recordEvent(tx, {
       orgId: viewer.orgId,
       actorId: viewer.id,
