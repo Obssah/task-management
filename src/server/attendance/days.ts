@@ -7,6 +7,7 @@ import { computeDay, type PunchAt } from "@/lib/domain/attendance";
 import { addDays, atLocal } from "@/lib/domain/working-time";
 import { recordEvent } from "../audit";
 import { scheduleFor } from "../follow-ups";
+import { notify } from "../notifications/enqueue";
 
 type Db = Prisma.TransactionClient | PrismaClient;
 
@@ -96,6 +97,14 @@ export async function closeIncomplete(
     changes: { userId: day.userId, date: day.date },
     source: "SYSTEM",
     notify: [day.userId],
+  });
+  await notify(tx, {
+    orgId: day.orgId,
+    kind: "clock_out_missing",
+    recipients: [day.userId],
+    title: `You did not clock out on ${day.date}`,
+    body: "The day is marked incomplete. Ask for a correction with the time you left.",
+    url: "/attendance",
   });
 }
 

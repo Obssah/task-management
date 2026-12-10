@@ -1,6 +1,6 @@
 /**
- * SPEC.md §15.1 to §15.7 (WORKPLAN A1 to A3): offices, entrance screens, phones, punches,
- * field permits, corrections, the review list and the live board.
+ * SPEC.md §15 (WORKPLAN A1 to A4): offices, entrance screens, phones, punches, field
+ * permits, corrections, the review list, the live board, jobs, notifications and the export.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { codeStep, entranceCode } from "@/lib/domain/attendance-code";
@@ -29,6 +29,13 @@ import {
   listCorrections,
   requestCorrection,
 } from "@/server/attendance/corrections";
+import { attendanceExport } from "@/server/attendance/export";
+import {
+  runAbsences,
+  runAttendanceClose,
+  runClockInReminders,
+  runPhotoRetention,
+} from "@/server/attendance/jobs";
 import { site } from "@/server/attendance/passkey";
 import { grantPermit, listPermits, revokePermit } from "@/server/attendance/permits";
 import { flaggedPunches, reviewPunch, reviewQueue } from "@/server/attendance/review";
@@ -40,6 +47,7 @@ import {
   type PunchInput,
 } from "@/server/attendance/punch";
 import { setFlag } from "@/server/integrations/settings";
+import { buildExport, requestExport } from "@/server/kpi/exports";
 import { jpeg, Phone } from "../support/phone";
 import { prisma, setup, type Harness } from "./collab-fixtures";
 
@@ -72,6 +80,8 @@ beforeAll(async () => {
       yonas: { reportsTo: "boss", tz: TZ },
       kebede: { reportsTo: "boss", tz: TZ },
       tigist: { reportsTo: "boss", tz: TZ },
+      selam: { reportsTo: "boss", tz: TZ },
+      robel: { reportsTo: "boss", tz: TZ },
       guest: { role: "GUEST", tz: TZ },
     },
     {},
@@ -1061,5 +1071,235 @@ describe("review list and board (§15.6, §15.7)", () => {
       ok: false,
       code: "FORBIDDEN",
     });
+  });
+});
+
+describe("jobs, notifications and the export (§15.5, §15.7, §15.8)", () => {
+  const mon = "2027-01-04";
+  const tue = "2027-01-05";
+  const person = (who: string) => prisma.user.findUniqueOrThrow({ where: { id: h.users[who]! } });
+  /** Notifications queued in this organisation, of one kind, for one person. */
+  const queued = async (kind: string, who: string) => {
+    const rows = await prisma.outbox.findMany({ where: { orgId: h.orgId, topic: "notify" } });
+    return rows
+      .map((r) => r.payload as { kind: string; recipients: string[]; title: string })
+      .filter((p) => p.kind === kind && p.recipients.includes(h.users[who]!));
+  };
+
+  it("reminds a person once, after the grace period, on a working day with no clock in", async () => {
+    await phoneOf("selam");
+    await phoneOf("robel");
+    await runClockInReminders(at("09:05", mon), prisma, h.orgId);
+    expect((await person("selam")).attendanceRemindedOn).toBeNull();
+
+    expect(await runClockInReminders(at("09:20", mon), prisma, h.orgId)).toBeGreaterThanOrEqual(2);
+    expect((await person("selam")).attendanceRemindedOn).toBe(mon);
+    expect((await person("robel")).attendanceRemindedOn).toBe(mon);
+    await runClockInReminders(at("09:25", mon), prisma, h.orgId);
+    expect(await queued("clock_in_reminder", "selam")).toHaveLength(1);
+    // Hana removed her phone, the Guest has no attendance: neither is chased.
+    expect((await person("hana")).attendanceRemindedOn).toBeNull();
+    expect((await person("guest")).attendanceRemindedOn).toBeNull();
+
+    // Tuesday: Selam is in the field with a permit, Robel's Monday is still open.
+    expect((await go("robel", "CLOCK_IN", at("09:30", mon))).ok).toBe(true);
+    expect(
+      (
+        await grantPermit(
+          await h.me("boss"),
+          { userId: h.users.selam!, startDate: tue, endDate: tue, reason: "Site visit" },
+          at("08:00", tue),
+        )
+      ).ok,
+    ).toBe(true);
+    await runClockInReminders(at("09:20", tue), prisma, h.orgId);
+    expect((await person("selam")).attendanceRemindedOn).toBe(mon);
+    expect((await person("robel")).attendanceRemindedOn).toBe(mon);
+    // Saturday is nobody's working day.
+    await runClockInReminders(at("09:20", "2027-01-09"), prisma, h.orgId);
+    expect((await person("selam")).attendanceRemindedOn).toBe(mon);
+  });
+
+  it("closes a forgotten day once and tells the person", async () => {
+    const where = { userId_date: { userId: h.users.robel!, date: mon } };
+    await runAttendanceClose(at("23:00", mon), prisma, h.orgId);
+    expect((await prisma.attendanceDay.findUniqueOrThrow({ where })).state).toBe("OPEN");
+    expect(await runAttendanceClose(at("23:45", mon), prisma, h.orgId)).toBeGreaterThanOrEqual(1);
+    expect(await prisma.attendanceDay.findUniqueOrThrow({ where })).toMatchObject({
+      state: "INCOMPLETE",
+      lateMin: 30,
+    });
+    expect(await runAttendanceClose(at("23:50", mon), prisma, h.orgId)).toBe(0);
+    expect(await queued("clock_out_missing", "robel")).toHaveLength(1);
+  });
+
+  it("marks a working day with no punch and no permit as absent, once", async () => {
+    // Absences are not counted before a person joined; these people joined long ago.
+    await prisma.user.updateMany({
+      where: { orgId: h.orgId },
+      data: { createdAt: new Date("2026-01-01T00:00:00Z") },
+    });
+    await runAbsences(at("20:00", mon), prisma, h.orgId);
+    const days = () =>
+      prisma.attendanceDay.findMany({
+        where: { userId: h.users.selam, date: { startsWith: "2027-01" } },
+        orderBy: { date: "asc" },
+      });
+    // Too early: the day could still be clocked into.
+    expect((await days()).map((d) => d.date)).not.toContain(mon);
+
+    await runAbsences(at("23:45", mon), prisma, h.orgId);
+    const first = await days();
+    const monday = first.find((d) => d.date === mon)!;
+    expect(monday).toMatchObject({ state: "ABSENT", scheduledStart: at("09:00", mon) });
+    // The weekend before is not a working day.
+    expect(first.map((d) => d.date)).not.toContain("2027-01-03");
+    await runAbsences(at("23:50", mon), prisma, h.orgId);
+    expect(await days()).toHaveLength(first.length);
+    const log = await prisma.auditLog.findFirstOrThrow({
+      where: { entityId: monday.id, action: "attendance.absent" },
+    });
+    expect(log).toMatchObject({ actorId: null, source: "SYSTEM" });
+
+    const board = await attendanceBoard(await h.me("boss"), at("23:55", mon));
+    if (!board.ok) throw new Error(board.error);
+    expect(board.people.find((p) => p.userId === h.users.selam)).toMatchObject({
+      status: "absent",
+    });
+
+    // Tuesday is covered by the field permit; Robel punched on Monday; Hana has no phone.
+    await runAbsences(at("23:45", tue), prisma, h.orgId);
+    expect((await days()).map((d) => d.date)).not.toContain(tue);
+    expect(
+      await prisma.attendanceDay.count({
+        where: { userId: h.users.robel, state: "ABSENT", date: mon },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.attendanceDay.count({ where: { userId: h.users.hana, state: "ABSENT" } }),
+    ).toBe(0);
+
+    // The manager knows better: Selam was in, without her phone.
+    const boss = await h.me("boss");
+    const fix = { userId: h.users.selam!, date: mon, reason: "Phone left at home" };
+    const now = at("09:00", tue);
+    expect(
+      (
+        await requestCorrection(
+          boss,
+          { ...fix, type: "CLOCK_IN", at: at("09:00", mon).toISOString() },
+          now,
+        )
+      ).ok,
+    ).toBe(true);
+    expect(
+      (
+        await requestCorrection(
+          boss,
+          { ...fix, type: "CLOCK_OUT", at: at("17:30", mon).toISOString() },
+          now,
+        )
+      ).ok,
+    ).toBe(true);
+    expect((await days()).find((d) => d.date === mon)).toMatchObject({
+      state: "COMPLETE",
+      workedMin: 510,
+    });
+  });
+
+  it("deletes photos when they expire and keeps the punches", async () => {
+    const p = await prisma.attendancePunch.findFirstOrThrow({
+      where: { userId: h.users.robel, type: "CLOCK_IN" },
+    });
+    const taken = at("09:30", mon).getTime();
+    await runPhotoRetention(new Date(taken + 89 * 86_400_000), prisma);
+    expect(await prisma.attendancePhoto.count({ where: { punchId: p.id } })).toBe(1);
+    expect(
+      await runPhotoRetention(new Date(taken + 91 * 86_400_000), prisma),
+    ).toBeGreaterThanOrEqual(1);
+    expect(await prisma.attendancePhoto.count({ where: { punchId: p.id } })).toBe(0);
+    expect(await prisma.attendancePunch.count({ where: { id: p.id } })).toBe(1);
+  });
+
+  it("tells the right person about phones, flags and corrections", async () => {
+    // Selam's phone: waiting, to her manager; decided (by the Admin), to her.
+    expect((await queued("attendance_device", "boss")).map((n) => n.title)).toContain(
+      "Selam registered an attendance phone",
+    );
+    expect((await queued("attendance_device", "selam")).map((n) => n.title)).toEqual([
+      "Your attendance phone is approved",
+    ]);
+    // Tigist's flagged punch went to her manager, not to her.
+    expect((await queued("attendance_flag", "boss")).length).toBeGreaterThanOrEqual(1);
+    expect(await queued("attendance_flag", "tigist")).toHaveLength(0);
+    // Yonas asked (to his manager) and was answered (to him).
+    expect((await queued("attendance_correction", "boss")).length).toBeGreaterThanOrEqual(1);
+    expect((await queued("attendance_correction", "yonas")).map((n) => n.title)).toContain(
+      "Your correction for 2026-12-21 was approved",
+    );
+
+    // Delivery accepts them: they reach the inbox.
+    await h.drain(at("10:00", tue));
+    expect(
+      await prisma.notification.count({ where: { userId: h.users.boss, kind: "attendance_flag" } }),
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      await prisma.notification.count({
+        where: { userId: h.users.robel, kind: "clock_out_missing" },
+      }),
+    ).toBe(1);
+  });
+
+  it("exports a month for Admins only", async () => {
+    const admin = await h.me("admin");
+    const month = { kind: "attendance", month: "2026-12" };
+    expect((await requestExport(await h.me("boss"), "XLSX", month)).ok).toBe(false);
+    expect((await requestExport(admin, "XLSX", { kind: "attendance", month: "2026-13" })).ok).toBe(
+      false,
+    );
+    expect((await requestExport(admin, "XLSX", month)).ok).toBe(true);
+    expect(await attendanceExport(await h.me("boss"), "2026-12")).toBeNull();
+
+    const data = await attendanceExport(admin, "2026-12");
+    const [summary, days] = data!.sections;
+    expect(summary!.rows.find((r) => r[0] === "Yonas")).toEqual([
+      "Yonas",
+      1,
+      0,
+      0,
+      1,
+      40,
+      0,
+      7.92,
+      5,
+      0,
+    ]);
+    expect(days!.rows.find((r) => r[0] === "Yonas")).toEqual([
+      "Yonas",
+      "2026-12-21",
+      "Complete",
+      "09:40",
+      "",
+      "",
+      "17:35",
+      40,
+      7.92,
+      5,
+      "corrected",
+    ]);
+    expect(days!.rows.find((r) => r[0] === "Marta")?.[10]).toBe("field");
+
+    const now = at("10:00", tue);
+    const params = { kind: "attendance" as const, month: "2026-12" };
+    const csvFile = await buildExport(admin, "CSV", params, now);
+    expect(csvFile?.fileName).toBe("attendance-2026-12.csv");
+    expect(csvFile?.data.toString("utf8")).toContain("Yonas");
+    expect((await buildExport(admin, "XLSX", params, now))?.data.subarray(0, 2).toString()).toBe(
+      "PK",
+    );
+    expect((await buildExport(admin, "PDF", params, now))?.data.subarray(0, 4).toString()).toBe(
+      "%PDF",
+    );
+    expect(await buildExport(await h.me("boss"), "CSV", params, now)).toBeNull();
   });
 });

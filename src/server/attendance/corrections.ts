@@ -11,6 +11,7 @@ import { localDate } from "@/lib/domain/timer";
 import { addDays } from "@/lib/domain/working-time";
 import { isUuid } from "../access";
 import { recordEvent } from "../audit";
+import { notify } from "../notifications/enqueue";
 import { prisma } from "../db";
 import type { CurrentUser } from "../session";
 import { recountDay, scheduledWindow } from "./days";
@@ -239,6 +240,17 @@ export async function requestCorrection(
         source: "WEB",
         notify: own ? [userId, ...(await approversFor(tx, userId, viewer.orgId))] : [userId],
       });
+      await notify(tx, {
+        orgId: viewer.orgId,
+        kind: "attendance_correction",
+        recipients: own ? await approversFor(tx, userId, viewer.orgId) : [userId],
+        actorId: viewer.id,
+        title: own
+          ? `${viewer.name} asks to correct ${PUNCH_LABEL[change.type]} on ${change.date}`
+          : `${viewer.name} recorded your ${PUNCH_LABEL[change.type]} on ${change.date}`,
+        body: reason,
+        url: own ? "/attendance/review" : "/attendance",
+      });
       return { ok: true as const, id: row.id, state: row.state as "PENDING" | "APPROVED" };
     });
   } catch (e) {
@@ -304,6 +316,15 @@ export async function decideCorrection(
         },
         source: "WEB",
         notify: [row.userId],
+      });
+      await notify(tx, {
+        orgId: viewer.orgId,
+        kind: "attendance_correction",
+        recipients: [row.userId],
+        actorId: viewer.id,
+        title: `Your correction for ${row.date} was ${approve ? "approved" : "rejected"}`,
+        body: note,
+        url: "/attendance",
       });
       return { ok: true as const };
     });

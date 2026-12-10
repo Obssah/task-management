@@ -26,7 +26,8 @@ import { recordEvent } from "../audit";
 import { prisma } from "../db";
 import type { CurrentUser } from "../session";
 import { closeIncomplete, isForgotten, scheduledWindow } from "./days";
-import { identityGate, issueChallenge, takeChallenge } from "./devices";
+import { notify } from "../notifications/enqueue";
+import { approversFor, identityGate, issueChallenge, takeChallenge } from "./devices";
 import { assertionOptions, site, verifyAssertion } from "./passkey";
 import { hasPermit } from "./permits";
 import { attendanceGate, canViewAttendance, refuse, type AttendanceResult } from "./scope";
@@ -445,6 +446,17 @@ export async function punch(
         // The person's other tabs and their manager's board update live.
         notify: [user.id, ...(person?.reportingManagerId ? [person.reportingManagerId] : [])],
       });
+
+      if (flags.length > 0)
+        await notify(tx, {
+          orgId: user.orgId,
+          kind: "attendance_flag",
+          recipients: await approversFor(tx, user.id, user.orgId),
+          actorId: user.id,
+          title: `${user.name}: ${PUNCH_LABEL[type]} needs a look`,
+          body: "The punch was accepted and is waiting in your review list.",
+          url: "/attendance/review",
+        });
 
       return {
         ok: true as const,
