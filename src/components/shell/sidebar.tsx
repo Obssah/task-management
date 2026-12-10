@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Star,
   Trash2,
+  UserCheck,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -82,6 +83,7 @@ export function Sidebar({
   shared,
   favorites = [],
   recents = [],
+  attendance = false,
   onNavigate,
 }: {
   user: CurrentUserView;
@@ -89,6 +91,7 @@ export function Sidebar({
   shared: NavProject[];
   favorites?: NavProject[];
   recents?: LinkedTask[];
+  attendance?: boolean;
   onNavigate?: () => void;
 }) {
   const [newProjectIn, setNewProjectIn] = useState<{ id: string; name: string } | null>(null);
@@ -120,6 +123,11 @@ export function Sidebar({
             <NavItem href="/timesheet" icon={<Clock />}>
               Timesheet
             </NavItem>
+            {attendance && (
+              <NavItem href="/attendance" icon={<UserCheck />}>
+                Attendance
+              </NavItem>
+            )}
             <NavItem href="/dashboard" icon={<BarChart3 />}>
               Dashboard
             </NavItem>

@@ -45,10 +45,12 @@ export function CommandPalette({
   open,
   onOpenChange,
   workspaces,
+  attendance = false,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   workspaces: NavWorkspace[];
+  attendance?: boolean;
 }) {
   const router = useRouter();
   const [hits, setHits] = useState<SearchHit[]>([]);
@@ -93,15 +95,20 @@ export function CommandPalette({
         href: `/projects/${p.id}`,
         icon: <Folder className="text-fg-subtle size-4" />,
       }));
-    const pageItems: Item[] = PAGES.filter(([l]) => match(l)).map(([label, href]) => ({
-      id: href,
-      group: "Go to",
-      label,
-      href,
-      icon: <FileText className="text-fg-subtle size-4" />,
-    }));
+    const pageItems: Item[] = [
+      ...PAGES,
+      ...(attendance ? ([["Attendance", "/attendance"]] as [string, string][]) : []),
+    ]
+      .filter(([l]) => match(l))
+      .map(([label, href]) => ({
+        id: href,
+        group: "Go to",
+        label,
+        href,
+        icon: <FileText className="text-fg-subtle size-4" />,
+      }));
     return [...taskItems, ...projectItems, ...pageItems];
-  }, [q, hits, workspaces]);
+  }, [q, hits, workspaces, attendance]);
 
   const go = (item: Item | undefined) => {
     if (!item) return;

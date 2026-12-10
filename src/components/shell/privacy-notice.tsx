@@ -8,7 +8,14 @@ import Link from "next/link";
 import { acknowledgePrivacyAction } from "@/app/actions/activity";
 import { Button } from "@/components/ui/button";
 
-export function PrivacyNotice({ signals }: { signals: string[] }) {
+export function PrivacyNotice({
+  signals,
+  attendance = false,
+}: {
+  signals: string[];
+  /** §15.9: with attendance on, location is read at the moment of a punch. */
+  attendance?: boolean;
+}) {
   return (
     <section
       aria-labelledby="privacy-notice-h"
@@ -20,8 +27,9 @@ export function PrivacyNotice({ signals }: { signals: string[] }) {
       <p className="text-fg-muted mt-1 text-sm">
         Your tasks, comments, time you track and changes you make are recorded
         {signals.length ? `, along with ${signals.join(", ")}` : ""}. Activity is visible only to
-        Admins, your workspaces’ managers and your reporting line. No screenshots, keystrokes or
-        location, ever.
+        Admins, your workspaces’ managers and your reporting line. No screenshots or keystrokes,
+        ever.{" "}
+        {attendance ? "Your location is read only when you clock in or out." : "No location, ever."}
       </p>
       <form
         action={acknowledgePrivacyAction}

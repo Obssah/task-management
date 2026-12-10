@@ -33,6 +33,8 @@ const signedIn = () => {
     "/inbox",
     "/attention",
     "/timesheet",
+    "/attendance",
+    "/attendance/phone",
     "/dashboard",
     "/dashboard?scope=me&range=custom&from=2026-09-01&to=2026-11-30",
     "/scorecard",

@@ -351,6 +351,66 @@ export async function myDataExport(user: CurrentUser) {
       source: "WEB",
     }),
   );
+  // §15: punches with their place and phone. Photos are listed, and can be seen in the app.
+  const own = { where: { userId: user.id } };
+  const [days, phones, corrections, permits, photos] = await Promise.all([
+    prisma.attendanceDay.findMany({
+      ...own,
+      orderBy: { date: "desc" },
+      select: {
+        date: true,
+        timezone: true,
+        state: true,
+        lateMin: true,
+        earlyLeaveMin: true,
+        lunchMin: true,
+        workedMin: true,
+        overtimeMin: true,
+        punches: {
+          orderBy: { at: "asc" },
+          select: {
+            id: true,
+            type: true,
+            at: true,
+            source: true,
+            latitude: true,
+            longitude: true,
+            accuracyM: true,
+            distanceM: true,
+            ip: true,
+            userAgent: true,
+            flags: true,
+            reviewState: true,
+            supersededById: true,
+          },
+        },
+      },
+    }),
+    prisma.attendanceDevice.findMany({
+      ...own,
+      orderBy: { createdAt: "desc" },
+      select: { label: true, userAgent: true, state: true, createdAt: true, lastUsedAt: true },
+    }),
+    prisma.attendanceCorrection.findMany({
+      ...own,
+      orderBy: { createdAt: "desc" },
+      select: {
+        date: true,
+        type: true,
+        at: true,
+        reason: true,
+        state: true,
+        comment: true,
+        createdAt: true,
+      },
+    }),
+    prisma.fieldPermit.findMany({
+      ...own,
+      orderBy: { startDate: "desc" },
+      select: { startDate: true, endDate: true, reason: true, revokedAt: true },
+    }),
+    prisma.attendancePhoto.findMany({ ...own, select: { punchId: true, expiresAt: true } }),
+  ]);
   return {
     exportedAt: new Date().toISOString(),
     profile: summary.profile,
@@ -363,6 +423,7 @@ export async function myDataExport(user: CurrentUser) {
     })),
     timeEntries: entries,
     comments,
+    attendance: { days, phones, corrections, permits, photos },
     auditLog: actions,
   };
 }

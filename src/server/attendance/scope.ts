@@ -85,6 +85,18 @@ export async function managedPeople(viewer: CurrentUser): Promise<ManagedPerson[
   });
 }
 
+/** For menus: is attendance on for this person, and do they look after anyone's? */
+export async function attendanceAccess(
+  viewer: CurrentUser,
+): Promise<{ on: boolean; manages: boolean }> {
+  if (await attendanceGate(viewer)) return { on: false, manages: false };
+  if (isAdmin(viewer)) return { on: true, manages: true };
+  const reports = await prisma.user.count({
+    where: { orgId: viewer.orgId, reportingManagerId: viewer.id, deactivatedAt: null },
+  });
+  return { on: true, manages: reports > 0 };
+}
+
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A real calendar date written YYYY-MM-DD. */
