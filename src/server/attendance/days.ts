@@ -98,3 +98,35 @@ export async function closeIncomplete(
     notify: [day.userId],
   });
 }
+
+/**
+ * Work the day out again from the punches that count: not replaced by a correction and not
+ * rejected in review (§15.6). A day that is no longer whole stops being complete.
+ */
+export async function recountDay(
+  tx: Prisma.TransactionClient,
+  dayId: string,
+  graceMin: number,
+): Promise<void> {
+  const day = await tx.attendanceDay.findUniqueOrThrow({
+    where: { id: dayId },
+    include: { punches: { where: { supersededById: null }, orderBy: { at: "asc" } } },
+  });
+  const totals = computeDay({
+    punches: day.punches.filter((p) => p.reviewState !== "REJECTED"),
+    scheduledStart: day.scheduledStart,
+    scheduledEnd: day.scheduledEnd,
+    graceMin,
+  });
+  await tx.attendanceDay.update({
+    where: { id: dayId },
+    data: {
+      lateMin: totals.lateMin,
+      earlyLeaveMin: totals.earlyLeaveMin,
+      lunchMin: totals.lunchMin,
+      workedMin: totals.workedMin,
+      overtimeMin: totals.overtimeMin,
+      state: totals.complete ? "COMPLETE" : day.state === "OPEN" ? "OPEN" : "INCOMPLETE",
+    },
+  });
+}

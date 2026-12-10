@@ -137,7 +137,8 @@ export async function beginRegistration(
 }
 
 /** Who decides on a person's phone: their reporting manager, else the Admins. */
-async function approversFor(db: Db, userId: string, orgId: string): Promise<string[]> {
+/** Who decides for a person: their reporting manager, else the Admins. */
+export async function approversFor(db: Db, userId: string, orgId: string): Promise<string[]> {
   const u = await db.user.findUnique({
     where: { id: userId },
     select: { reportingManager: { select: { id: true, deactivatedAt: true } } },

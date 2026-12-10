@@ -10,6 +10,7 @@ import {
   computeDay,
   distanceM,
   geofence,
+  MAX_ACCURACY_M,
   nextPunches,
   PUNCH_LABEL,
   PUNCH_TYPES,
@@ -27,6 +28,7 @@ import type { CurrentUser } from "../session";
 import { closeIncomplete, isForgotten, scheduledWindow } from "./days";
 import { identityGate, issueChallenge, takeChallenge } from "./devices";
 import { assertionOptions, site, verifyAssertion } from "./passkey";
+import { hasPermit } from "./permits";
 import { attendanceGate, canViewAttendance, refuse, type AttendanceResult } from "./scope";
 
 export interface PunchInput {
@@ -40,6 +42,8 @@ export interface PunchInput {
   assertion: unknown;
   /** A JPEG from the front camera, base64. */
   photo: string;
+  /** §15.4 away from the office under a field permit: no entrance code, no radius. */
+  field?: boolean;
 }
 
 export interface PunchMeta {
@@ -209,34 +213,59 @@ export async function punch(
   if (!validCoordinates(position) || !Number.isFinite(accuracy) || accuracy < 0)
     return refuse("Turn on location on your phone and try again.", "IMPRECISE");
 
-  // Place, part one: the entrance code. An unknown office and a wrong code look the same.
-  const office =
-    typeof input.officeId === "string" && isUuid(input.officeId)
-      ? await prisma.office.findFirst({
-          where: { id: input.officeId, orgId: user.orgId, archivedAt: null },
-        })
-      : null;
-  if (
-    !office ||
-    typeof input.code !== "string" ||
-    !verifyEntranceCode(office.qrSecret, office.id, input.code, now)
-  )
-    return refuse("That entrance code has expired. Scan the screen at the entrance again.", "CODE");
-
-  // Place, part two: the location against the office pin.
   const rules = await prisma.organization.findUniqueOrThrow({
     where: { id: user.orgId },
     select: RULES,
   });
-  const distance = distanceM(office, position);
-  const fence = geofence(distance, accuracy, office.radiusM, rules.attendanceAccuracyM);
-  if (!fence.ok)
-    return fence.reason === "OUTSIDE"
-      ? refuse(`Your phone's location is outside ${office.name}.`, "OUTSIDE")
-      : refuse(
-          "Your phone's location is not precise enough. Move near a window or outside and try again.",
-          "IMPRECISE",
-        );
+  const IMPRECISE =
+    "Your phone's location is not precise enough. Move near a window or outside and try again.";
+  let office: { id: string; name: string } | null = null;
+  let distance: number | null = null;
+  let placeFlags: PunchFlag[];
+
+  if (input.field === true) {
+    // §15.4: a permit for today, or for the date of a shift that is still open, stands in
+    // for the entrance code and the radius. The location is still recorded.
+    const open = await prisma.attendanceDay.findFirst({
+      where: { userId: user.id, state: "OPEN" },
+      select: { date: true },
+    });
+    const dates = [localDate(now, user.timezone), ...(open ? [open.date] : [])];
+    if (!(await hasPermit(prisma, user.id, dates)))
+      return refuse(
+        "You have no field permit for today. Punch at the office, or ask your manager.",
+        "FORBIDDEN",
+      );
+    if (accuracy > MAX_ACCURACY_M) return refuse(IMPRECISE, "IMPRECISE");
+    placeFlags = accuracy > rules.attendanceAccuracyM ? ["weak_accuracy"] : [];
+  } else {
+    // Place, part one: the entrance code. An unknown office and a wrong code look the same.
+    const found =
+      typeof input.officeId === "string" && isUuid(input.officeId)
+        ? await prisma.office.findFirst({
+            where: { id: input.officeId, orgId: user.orgId, archivedAt: null },
+          })
+        : null;
+    if (
+      !found ||
+      typeof input.code !== "string" ||
+      !verifyEntranceCode(found.qrSecret, found.id, input.code, now)
+    )
+      return refuse(
+        "That entrance code has expired. Scan the screen at the entrance again.",
+        "CODE",
+      );
+
+    // Place, part two: the location against the office pin.
+    distance = distanceM(found, position);
+    const fence = geofence(distance, accuracy, found.radiusM, rules.attendanceAccuracyM);
+    if (!fence.ok)
+      return fence.reason === "OUTSIDE"
+        ? refuse(`Your phone's location is outside ${found.name}.`, "OUTSIDE")
+        : refuse(IMPRECISE, "IMPRECISE");
+    office = found;
+    placeFlags = fence.flags;
+  }
 
   // Person: the approved phone answers the challenge, unlocked by its owner. Checked last so
   // a wrong place never uses up the challenge; the challenge itself is single use.
@@ -324,7 +353,7 @@ export async function punch(
         select: { latitude: true, longitude: true, at: true },
       });
       const flags: PunchFlag[] = [
-        ...fence.flags,
+        ...placeFlags,
         ...punchFlags({
           type,
           reading: { ...position, at: now },
@@ -347,8 +376,8 @@ export async function punch(
           userId: user.id,
           type,
           at: now,
-          source: "PHONE",
-          officeId: office.id,
+          source: office ? "PHONE" : "FIELD",
+          officeId: office?.id ?? null,
           deviceId: device.id,
           latitude: position.latitude,
           longitude: position.longitude,
@@ -373,7 +402,8 @@ export async function punch(
       });
 
       const totals = computeDay({
-        punches: [...day.punches, created],
+        // A punch rejected in review does not count (§15.6).
+        punches: [...day.punches, created].filter((p) => p.reviewState !== "REJECTED"),
         scheduledStart: day.scheduledStart,
         scheduledEnd: day.scheduledEnd,
         graceMin: rules.attendanceGraceMin,
@@ -403,8 +433,9 @@ export async function punch(
         changes: {
           punchId: created.id,
           type,
-          officeId: office.id,
-          distanceM: Math.round(distance),
+          officeId: office?.id ?? null,
+          field: !office,
+          distanceM: distance === null ? null : Math.round(distance),
           accuracyM: Math.round(accuracy),
           flags,
         },

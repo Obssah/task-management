@@ -60,3 +60,42 @@ export async function canManageAttendance(viewer: CurrentUser, userId: string): 
 export async function canViewAttendance(viewer: CurrentUser, userId: string): Promise<boolean> {
   return userId === viewer.id || canManageAttendance(viewer, userId);
 }
+
+export interface ManagedPerson {
+  id: string;
+  name: string;
+  timezone: string;
+}
+
+/**
+ * The people whose attendance this viewer manages: everyone for Admins (themselves
+ * included, for the board), direct reports for a reporting manager. Guests and people who
+ * have left are not on it.
+ */
+export async function managedPeople(viewer: CurrentUser): Promise<ManagedPerson[]> {
+  return prisma.user.findMany({
+    where: {
+      orgId: viewer.orgId,
+      deactivatedAt: null,
+      orgRole: { not: "GUEST" },
+      ...(isAdmin(viewer) ? {} : { reportingManagerId: viewer.id }),
+    },
+    select: { id: true, name: true, timezone: true },
+    orderBy: { name: "asc" },
+  });
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A real calendar date written YYYY-MM-DD. */
+export function isDate(value: unknown): value is string {
+  if (typeof value !== "string" || !DATE.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number) as [number, number, number];
+  const at = new Date(Date.UTC(y, m - 1, d));
+  return at.getUTCFullYear() === y && at.getUTCMonth() === m - 1 && at.getUTCDate() === d;
+}
+
+/** Whole days from one date to another. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
