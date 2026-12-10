@@ -21,7 +21,7 @@ import {
 export async function flaggedPunches(viewer: CurrentUser, now = new Date()) {
   if (await attendanceGate(viewer)) return [];
   const people = await managedPeople(viewer);
-  const names = new Map(people.filter((p) => p.id !== viewer.id).map((p) => [p.id, p.name]));
+  const names = new Map(people.filter((p) => p.id !== viewer.id).map((p) => [p.id, p]));
   if (names.size === 0) return [];
   const rows = await prisma.attendancePunch.findMany({
     where: {
@@ -51,13 +51,56 @@ export async function flaggedPunches(viewer: CurrentUser, now = new Date()) {
     where: { punchId: { in: rows.map((r) => r.id) }, expiresAt: { gt: now } },
     select: { punchId: true },
   });
+  const offices = await prisma.office.findMany({
+    where: { id: { in: rows.flatMap((r) => (r.officeId ? [r.officeId] : [])) } },
+    select: { id: true, name: true },
+  });
+  const officeName = new Map(offices.map((o) => [o.id, o.name]));
   const withPhoto = new Set(photos.map((p) => p.punchId));
   return rows.map(({ day, ...r }) => ({
     ...r,
     date: day.date,
-    person: names.get(r.userId)!,
+    person: names.get(r.userId)!.name,
+    timezone: names.get(r.userId)!.timezone,
+    office: r.officeId ? (officeName.get(r.officeId) ?? null) : null,
     hasPhoto: withPhoto.has(r.id),
   }));
+}
+
+/**
+ * Earlier punches of the same person that still have a photo, newest first, so a reviewer can
+ * compare faces (§15.3). Ids only: each photo is fetched, checked and audited on its own.
+ */
+export async function earlierPhotos(
+  viewer: CurrentUser,
+  punchId: string,
+  now = new Date(),
+): Promise<AttendanceResult<{ photos: { punchId: string; at: string }[] }>> {
+  const gate = await attendanceGate(viewer);
+  if (gate) return gate;
+  const punch = isUuid(punchId)
+    ? await prisma.attendancePunch.findFirst({ where: { id: punchId, orgId: viewer.orgId } })
+    : null;
+  if (!punch || !(await canManageAttendance(viewer, punch.userId)))
+    return refuse("Punch not found.", "NOT_FOUND");
+  const earlier = await prisma.attendancePunch.findMany({
+    where: { userId: punch.userId, at: { lt: punch.at } },
+    select: { id: true, at: true },
+    orderBy: { at: "desc" },
+    take: 40,
+  });
+  const photos = await prisma.attendancePhoto.findMany({
+    where: { punchId: { in: earlier.map((p) => p.id) }, expiresAt: { gt: now } },
+    select: { punchId: true },
+  });
+  const kept = new Set(photos.map((p) => p.punchId));
+  return {
+    ok: true,
+    photos: earlier
+      .filter((p) => kept.has(p.id))
+      .slice(0, 3)
+      .map((p) => ({ punchId: p.id, at: p.at.toISOString() })),
+  };
 }
 
 /** Everything waiting for this viewer, for one screen. */

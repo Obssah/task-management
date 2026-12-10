@@ -122,6 +122,16 @@ export async function myDevices(user: CurrentUser) {
   });
 }
 
+/** The phones of someone the viewer manages, so a lost one can be removed. Empty if not theirs. */
+export async function phonesOf(viewer: CurrentUser, userId: string) {
+  if ((await attendanceGate(viewer)) || !(await canManageAttendance(viewer, userId))) return [];
+  return prisma.attendanceDevice.findMany({
+    where: { userId, state: { in: ["ACTIVE", "PENDING"] } },
+    select: DEVICE,
+    orderBy: { createdAt: "desc" },
+  });
+}
+
 export async function beginRegistration(
   user: CurrentUser,
   now = new Date(),
@@ -137,7 +147,6 @@ export async function beginRegistration(
   return { ok: true, options };
 }
 
-/** Who decides on a person's phone: their reporting manager, else the Admins. */
 /** Who decides for a person: their reporting manager, else the Admins. */
 export async function approversFor(db: Db, userId: string, orgId: string): Promise<string[]> {
   const u = await db.user.findUnique({

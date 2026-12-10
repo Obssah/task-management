@@ -70,4 +70,15 @@ export const FLAG_TEXT: Record<PunchFlag, string> = {
   off_schedule: "Far outside the working hours",
   long_lunch: "Long lunch",
 };
+/** What a phone was registered from, from its browser's own description. */
+export function deviceKind(userAgent: string | null): { name: string; phone: boolean } {
+  const ua = userAgent ?? "";
+  if (/iPhone/.test(ua)) return { name: "iPhone", phone: true };
+  if (/Android/.test(ua)) return { name: "Android phone", phone: true };
+  if (/iPad/.test(ua)) return { name: "iPad", phone: false };
+  if (/Windows/.test(ua)) return { name: "Windows computer", phone: false };
+  if (/Mac OS/.test(ua)) return { name: "Mac", phone: false };
+  return { name: "Unknown device", phone: false };
+}
+
 export const flagText = (f: string) => FLAG_TEXT[f as PunchFlag] ?? f;

@@ -1,19 +1,22 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { reviewQueue } from "@/server/attendance/review";
+import { attendanceAccess } from "@/server/attendance/scope";
+import type { CurrentUser } from "@/server/session";
 
-export type AttendanceTab = "mine" | "phone" | "team" | "review";
+type AttendanceTab = "mine" | "phone" | "team" | "review";
 
 /** Moves between the attendance screens. The manager's ones show only for managers and Admins. */
-export function AttendanceTabs({
+export async function AttendanceTabs({
   current,
-  manages,
-  waiting = 0,
+  user,
 }: {
   current: AttendanceTab;
-  manages: boolean;
-  /** Items on the review list. */
-  waiting?: number;
+  user: CurrentUser;
 }) {
+  const { manages } = await attendanceAccess(user);
+  const q = manages ? await reviewQueue(user) : null;
+  const waiting = q ? q.punches.length + q.corrections.length + q.devices.length : 0;
   const tabs: { id: AttendanceTab; href: string; label: string }[] = [
     { id: "mine", href: "/attendance", label: "My attendance" },
     { id: "phone", href: "/attendance/phone", label: "My phone" },
@@ -27,7 +30,7 @@ export function AttendanceTabs({
   return (
     <nav
       aria-label="Attendance"
-      className="border-border flex gap-1 overflow-x-auto border-b px-2 py-1.5 sm:px-4"
+      className="border-border relative flex gap-1 overflow-x-auto border-b px-2 py-1.5 sm:px-4"
     >
       {tabs.map((t) => (
         <Link

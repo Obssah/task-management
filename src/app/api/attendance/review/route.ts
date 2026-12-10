@@ -1,17 +1,19 @@
 /**
  * The attendance review list (SPEC.md §15.6). GET: flagged punches, correction requests and
- * phones waiting for me. POST: accept or reject a flagged punch, approve or reject a phone,
+ * phones waiting for me; with `?earlier=<punch>`, that person's earlier photos. POST: accept or reject a flagged punch, approve or reject a phone,
  * or remove a phone.
  */
 import { decideDevice, revokeDevice } from "@/server/attendance/devices";
 import { crossSite, reply, send, str } from "@/server/attendance/http";
-import { reviewPunch, reviewQueue } from "@/server/attendance/review";
+import { earlierPhotos, reviewPunch, reviewQueue } from "@/server/attendance/review";
 import { allow, tooMany } from "@/server/rate-limit";
 import { getCurrentUser } from "@/server/session";
 
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user) return send({ ok: false }, 401);
+  const earlier = new URL(req.url).searchParams.get("earlier");
+  if (earlier) return reply(await earlierPhotos(user, earlier));
   return send({ ok: true, ...(await reviewQueue(user)) });
 }
 

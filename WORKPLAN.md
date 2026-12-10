@@ -99,7 +99,7 @@ Behind the `attendance` feature flag, off by default. A0 must be agreed before A
 | A3  | **Corrections, field permits, review list, live board**, server side.                                                                                              | Server lead | done          | A2         |
 | A4  | **Jobs, notifications, monthly export**: reminders, closing forgotten days, absences, photo retention.                                                             | Server lead | done          | A3         |
 | A5  | **Employee screens**: punch page, today, monthly record, requests, attendance phone, first-use notice.                                                             | Obssah      | done          | A2         |
-| A6  | **Manager screens**: live board, review list, approvals, field permits.                                                                                            | Obssah      | doing (obssa) | A3         |
+| A6  | **Manager screens**: live board, review list, approvals, field permits.                                                                                            | Obssah      | done          | A3         |
 | A7  | **Admin section and entrance screen**: office pin and radius, rules, screens, export; `/display/[token]`.                                                          | Obssah      | doing (obssa) | A1, A4     |
 
 ## Useful links

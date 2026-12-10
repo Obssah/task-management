@@ -3,16 +3,27 @@
  * location, and the code of the entrance screen. Runs once, in the phone project.
  */
 import AxeBuilder from "@axe-core/playwright";
-import { expect, request, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import { codeStep, entranceCode } from "../../src/lib/domain/attendance-code";
-import { stateFor, type UserKey } from "./helpers";
+import { stateFor, USERS } from "./helpers";
 
 const DEMO_ORG_ID = "00000000-0000-4000-8000-000000000001";
 const OFFICE = { latitude: 9.0108, longitude: 38.7613 };
 
 const prisma = new PrismaClient();
 test.afterAll(() => prisma.$disconnect());
+// Daniel works around the clock here: a punch more than four hours outside someone's hours is
+// flagged for review, so with office hours this file would pass or fail by the time of day.
+test.beforeAll(async () => {
+  const { id, orgId } = await prisma.user.findUniqueOrThrow({ where: { email: USERS.member } });
+  const hours = { workDays: [0, 1, 2, 3, 4, 5, 6], workStartMin: 0, workEndMin: 1439 };
+  await prisma.notificationSettings.upsert({
+    where: { userId: id },
+    create: { userId: id, orgId, ...hours },
+    update: hours,
+  });
+});
 
 test.use({
   storageState: stateFor("member"),
@@ -47,14 +58,6 @@ async function entranceLink() {
   return `/attendance/punch?o=${office.id}&c=${code}`;
 }
 
-async function as(who: UserKey, baseURL: string) {
-  return request.newContext({
-    baseURL,
-    storageState: stateFor(who),
-    extraHTTPHeaders: { origin: baseURL },
-  });
-}
-
 async function accessible(page: Page) {
   const r = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
@@ -66,11 +69,12 @@ async function accessible(page: Page) {
   ).toBeLessThanOrEqual(0);
 }
 
-test("from the first notice to clocked in, at lunch and back @phone-only", async ({
+test("a working day, for the person and their manager @phone-only", async ({
   page,
+  browser,
   baseURL,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   await withPasskeys(page);
 
   // Without a phone, the entrance code leads to registering one.
@@ -91,15 +95,19 @@ test("from the first notice to clocked in, at lunch and back @phone-only", async
   await expect(
     page.getByRole("heading", { name: "Your phone is waiting for approval" }),
   ).toBeVisible();
-  const manager = await as("manager", baseURL!);
-  const queue = (await (await manager.get("/api/attendance/review")).json()) as {
-    devices: { id: string; person: string }[];
-  };
-  const phone = queue.devices.find((d) => d.person === "Daniel Haile")!;
-  const ok = await manager.post("/api/attendance/review", {
-    data: { step: "device", id: phone.id, approve: true },
+  // The manager sees it on the review list and approves it there.
+  const office = await browser.newContext({
+    baseURL,
+    storageState: stateFor("manager"),
+    viewport: { width: 1280, height: 800 },
   });
-  expect(ok.status()).toBe(200);
+  const boss = await office.newPage();
+  boss.on("dialog", (d) => void d.accept());
+  await boss.goto("/attendance/review");
+  await expect(boss.getByText("Daniel’s Pixel")).toBeVisible();
+  await accessible(boss);
+  await boss.getByRole("button", { name: "Approve Daniel Haile’s phone" }).click();
+  await expect(boss.getByText("Nothing is waiting for you.")).toBeVisible();
 
   // Three kilometres away: refused, with the reason.
   await page.context().setGeolocation({ latitude: 9.04, longitude: 38.7613, accuracy: 12 });
@@ -122,14 +130,24 @@ test("from the first notice to clocked in, at lunch and back @phone-only", async
   await expect(page.getByRole("heading", { name: "Clock in recorded" })).toBeVisible();
   await accessible(page);
 
-  for (const [button, heading] of [
-    ["Leave for lunch", "Leave for lunch recorded"],
-    ["Back from lunch", "Back from lunch recorded"],
-  ] as const) {
-    await page.goto(await entranceLink());
-    await page.getByRole("button", { name: button }).click();
-    await expect(page.getByRole("heading", { name: heading })).toBeVisible();
-  }
+  // A vague location is accepted and flagged; the manager compares photos and accepts it.
+  await page.context().setGeolocation({ ...OFFICE, accuracy: 150 });
+  await page.goto(await entranceLink());
+  await page.getByRole("button", { name: "Leave for lunch" }).click();
+  await expect(page.getByText(/Your manager may take a look/)).toBeVisible();
+  await boss.goto("/attendance/review");
+  await expect(boss.getByText("Weak location reading")).toBeVisible();
+  await boss.getByRole("button", { name: "Compare photos" }).click();
+  await expect(boss.getByRole("img", { name: "Daniel Haile, this punch" })).toBeVisible();
+  await expect(boss.getByRole("img", { name: /^Daniel Haile, / })).toHaveCount(2);
+  await accessible(boss);
+  await boss.getByRole("button", { name: "Accept Daniel Haile’s punch" }).click();
+  await expect(boss.getByText("Weak location reading")).toHaveCount(0);
+
+  await page.context().setGeolocation({ ...OFFICE, accuracy: 12 });
+  await page.goto(await entranceLink());
+  await page.getByRole("button", { name: "Back from lunch" }).click();
+  await expect(page.getByRole("heading", { name: "Back from lunch recorded" })).toBeVisible();
 
   await page.getByRole("link", { name: "See my attendance" }).click();
   await expect(page.getByRole("heading", { name: "At work" })).toBeVisible();
@@ -149,5 +167,54 @@ test("from the first notice to clocked in, at lunch and back @phone-only", async
       .first()
       .evaluate((i: HTMLImageElement) => i.naturalWidth),
   ).toBeGreaterThan(100);
-  await manager.dispose();
+  await details.getByRole("button", { name: "Close" }).click();
+
+  // A correction: asked for, rejected with a reason, and the answer is shown.
+  await page.getByRole("button", { name: "Ask for a correction" }).click();
+  const ask = page.getByRole("dialog", { name: "Ask for a correction" });
+  await ask.getByLabel("Time").fill("00:01");
+  await ask.getByLabel("What happened?").fill("I was here before the screen was on");
+  await ask.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByRole("heading", { name: "My correction requests" })).toBeVisible();
+  await boss.goto("/attendance/review");
+  await boss.getByRole("button", { name: "Reject Daniel Haile’s request" }).click();
+  await boss.getByLabel("Why?").fill("The office opens at eight");
+  await boss.getByRole("button", { name: "Reject request" }).click();
+  await expect(boss.getByText("Nothing is waiting for you.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Answer: The office opens at eight")).toBeVisible();
+
+  // Field work: a permit for today lets the person clock out far from the office.
+  await boss.goto("/attendance/team");
+  await expect(boss.getByRole("row", { name: /Daniel Haile At work/ })).toBeVisible();
+  await accessible(boss);
+  await boss.getByRole("button", { name: "Grant a permit" }).click();
+  const grant = boss.getByRole("dialog", { name: "Grant a field permit" });
+  await grant.getByLabel("Person").selectOption({ label: "Daniel Haile" });
+  await grant.getByLabel("Where will they be?").fill("Client visit in Adama");
+  await grant.getByRole("button", { name: "Grant permit" }).click();
+  await expect(boss.getByText("Client visit in Adama")).toBeVisible();
+  await page.context().setGeolocation({ latitude: 8.54, longitude: 39.27, accuracy: 20 });
+  await page.reload();
+  await page.getByRole("link", { name: "Field work punch" }).click();
+  await page.getByRole("button", { name: "Clock out" }).click();
+  await expect(page.getByRole("heading", { name: "Clock out recorded" })).toBeVisible();
+
+  // The board follows, and the person's record opens from it.
+  await boss.goto("/attendance/team");
+  await expect(boss.getByRole("row", { name: /Daniel Haile Gone home.*field work/ })).toBeVisible();
+  await boss.getByRole("link", { name: "Daniel Haile" }).click();
+  await expect(boss.getByRole("heading", { name: "Daniel Haile", level: 1 })).toBeVisible();
+  await expect(boss.getByRole("row", { name: /Complete · field/ })).toBeVisible();
+  await accessible(boss);
+  await office.close();
+});
+
+test.describe("people without reports", () => {
+  test("have no team screens @phone-only", async ({ page }) => {
+    for (const path of ["/attendance/team", "/attendance/review"])
+      expect((await page.goto(path))?.status(), path).toBe(404);
+    await page.goto("/attendance");
+    await expect(page.getByRole("link", { name: "Review" })).toHaveCount(0);
+  });
 });

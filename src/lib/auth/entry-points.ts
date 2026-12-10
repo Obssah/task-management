@@ -90,6 +90,15 @@ export const ENTRY_POINTS: Record<string, Guard> = {
   "src/app/(app)/attendance/punch/page.tsx": { policy: "myAttendance (attendanceGate, else 404)" },
   // Managers' side (§15.4, §15.6, §15.7): every service call re-checks canManageAttendance
   // (reporting manager or Admin, same organisation) and never lets a person decide their own.
+  "src/app/(app)/attendance/team/page.tsx": {
+    policy: "attendanceAccess.manages else 404; managedPeople: direct reports, or all for Admins",
+  },
+  "src/app/(app)/attendance/team/[userId]/page.tsx": {
+    policy: "managedPeople must hold the person, else 404; phones: canManageAttendance",
+  },
+  "src/app/(app)/attendance/review/page.tsx": {
+    policy: "attendanceAccess.manages else 404; reviewQueue: managedPeople only, never own punches",
+  },
   "src/app/api/attendance/corrections/route.ts": {
     policy:
       "own requests; record/decide: canManageAttendance, never own; unknown or foreign id → 404",

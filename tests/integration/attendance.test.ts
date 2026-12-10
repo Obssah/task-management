@@ -20,6 +20,7 @@ import {
   decideDevice,
   finishRegistration,
   myDevices,
+  phonesOf,
   pendingDevices,
   revokeDevice,
 } from "@/server/attendance/devices";
@@ -39,7 +40,12 @@ import {
 import { myAttendance } from "@/server/attendance/me";
 import { site } from "@/server/attendance/passkey";
 import { grantPermit, listPermits, revokePermit } from "@/server/attendance/permits";
-import { flaggedPunches, reviewPunch, reviewQueue } from "@/server/attendance/review";
+import {
+  earlierPhotos,
+  flaggedPunches,
+  reviewPunch,
+  reviewQueue,
+} from "@/server/attendance/review";
 import {
   attendanceToday,
   beginPunch,
@@ -1105,6 +1111,27 @@ describe("a person's own screens (§15.7, §15.9)", () => {
       me: { fieldToday: false },
     });
     expect(await myAttendance(await h.me("guest"), now)).toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("managers see a report's phones and earlier photos; nobody else does", async () => {
+    const boss = await h.me("boss");
+    expect((await phonesOf(boss, h.users.sara!)).length).toBeGreaterThan(0);
+    expect(await phonesOf(await h.me("lidya"), h.users.sara!)).toEqual([]);
+
+    // Two punches with photos far in the future, so neither has expired.
+    const first = await go("kebede", "CLOCK_IN", at("09:00", "2027-03-04"));
+    const second = await go("kebede", "CLOCK_OUT", at("17:30", "2027-03-04"));
+    if (!first.ok || !second.ok) throw new Error("punch refused");
+    const now = at("18:00", "2027-03-04");
+    const seen = await earlierPhotos(boss, second.punch.id, now);
+    if (!seen.ok) throw new Error(seen.error);
+    expect(seen.photos[0]).toMatchObject({ punchId: first.punch.id });
+    expect(seen.photos.length).toBeLessThanOrEqual(3);
+    expect(seen.photos.map((p) => p.punchId)).not.toContain(second.punch.id);
+    expect(await earlierPhotos(await h.me("lidya"), second.punch.id, now)).toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(await earlierPhotos(boss, "nope", now)).toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("menus follow the role: Guests nothing, managers the team", async () => {
