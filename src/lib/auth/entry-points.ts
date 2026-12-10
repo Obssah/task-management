@@ -70,11 +70,18 @@ export const ENTRY_POINTS: Record<string, Guard> = {
   // Attendance (§15): attendance flag, no Guests, own punches only; the entrance code and
   // the office radius are checked by the punch service, the time is the server's.
   "src/app/api/attendance/route.ts": {
-    policy: "attendanceGate (flag, not Guest) + own day only; punch: entrance code + geofence",
+    policy:
+      "identityGate (flag, not Guest, notice) + own day only; punch: approved phone's passkey + photo + entrance code + geofence",
   },
   // Entrance screen: pairing token (SHA-256 stored) → current code of its office only;
   // revoked, archived or flag off → 404.
   "src/app/api/attendance/display/route.ts": "token",
+  // Own attendance phone only: notice, passkey registration (stays pending until the
+  // reporting manager or an Admin approves it through the device service).
+  "src/app/api/attendance/device/route.ts": "session",
+  "src/app/api/attendance/photo/[punchId]/route.ts": {
+    policy: "punchPhoto: canViewAttendance (self, reporting manager, Admin) else 404; audited",
+  },
   "src/app/actions/time.ts": {
     policy:
       "service: taskWhere(actor) + can(task.trackTime|task.correctTime|task.setTrackingOverride); timers and entries own-only unless correcting; timesheets: self, reporting manager or Admin, restricted tasks merged",

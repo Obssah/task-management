@@ -741,6 +741,13 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
   who knows a colleague's password cannot register their own phone.
 - A photo with every punch for spot checks. Automatic face matching was left out: more
   sensitive data and more ways to refuse an honest person.
+- A passkey challenge is stored in the database, lives two minutes and is used once, so a
+  captured answer cannot be sent again. The place is checked before the challenge is used
+  up, so a refused location does not cost the person a second fingerprint.
+- Phones that sync passkeys through the maker's account can hold the same passkey on a second
+  device. That cannot be prevented from a web page, so it is recorded on the phone (`synced`)
+  for the approver to see, and the photo remains the check on who is holding it.
+- Looking at another person's punch photo is written to the audit log.
 - Shared kiosk tablet: left out (owner's choice, own phones only). A manager records the
   punch through a correction when a phone is unavailable.
 

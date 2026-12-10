@@ -1,4 +1,4 @@
-/** SPEC.md §15.1, §15.2 (WORKPLAN A1): offices, entrance screens and punches. */
+/** SPEC.md §15.1 to §15.3 (WORKPLAN A1, A2): offices, entrance screens, phones and punches. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { codeStep, entranceCode } from "@/lib/domain/attendance-code";
 import { atLocal } from "@/lib/domain/working-time";
@@ -11,8 +11,25 @@ import {
   setOfficeArchived,
   updateOffice,
 } from "@/server/attendance/offices";
-import { attendanceToday, punch, type PunchInput } from "@/server/attendance/punch";
+import {
+  acceptAttendanceNotice,
+  beginRegistration,
+  decideDevice,
+  finishRegistration,
+  myDevices,
+  pendingDevices,
+  revokeDevice,
+} from "@/server/attendance/devices";
+import { site } from "@/server/attendance/passkey";
+import {
+  attendanceToday,
+  beginPunch,
+  punch,
+  punchPhoto,
+  type PunchInput,
+} from "@/server/attendance/punch";
 import { setFlag } from "@/server/integrations/settings";
+import { jpeg, Phone } from "../support/phone";
 import { prisma, setup, type Harness } from "./collab-fixtures";
 
 const TZ = "Africa/Addis_Ababa";
@@ -38,6 +55,8 @@ beforeAll(async () => {
       dawit: { reportsTo: "boss", tz: TZ },
       lidya: { tz: TZ },
       night: { tz: TZ },
+      hana: { reportsTo: "boss", tz: TZ },
+      abel: { tz: TZ },
       guest: { role: "GUEST", tz: TZ },
     },
     {},
@@ -50,6 +69,32 @@ beforeAll(async () => {
 });
 afterAll(() => h.close());
 
+const META = { ip: "196.188.1.1", userAgent: "test" };
+const newPhone = () => new Phone({ origin: site().origin });
+const phones = new Map<string, Phone>();
+
+/** Accept the notice and register a phone; it waits for approval. */
+async function register(who: string, phone = newPhone()) {
+  const user = await h.me(who);
+  await acceptAttendanceNotice(user);
+  const begun = await beginRegistration(user);
+  if (!begun.ok) throw new Error(begun.error);
+  const done = await finishRegistration(user, phone.register(begun.options), "Test phone", META);
+  if (!done.ok) throw new Error(done.error);
+  return { phone, deviceId: done.id };
+}
+
+/** The person's approved phone, registered and approved by the Admin on first use. */
+async function phoneOf(who: string): Promise<Phone> {
+  const known = phones.get(who);
+  if (known) return known;
+  const { phone, deviceId } = await register(who);
+  const approved = await decideDevice(await h.me("admin"), deviceId, true);
+  if (!approved.ok) throw new Error(approved.error);
+  phones.set(who, phone);
+  return phone;
+}
+
 /** A punch as the phone sends it: the code on the screen at that moment, a good reading. */
 const input = (type: string, now: Date, over: Partial<PunchInput> = {}): PunchInput => ({
   type,
@@ -57,10 +102,23 @@ const input = (type: string, now: Date, over: Partial<PunchInput> = {}): PunchIn
   code: entranceCode(secret, officeId, codeStep(now)),
   ...north(20),
   accuracyM: 12,
+  assertion: null,
+  photo: jpeg(),
   ...over,
 });
-const go = async (who: string, type: string, now: Date, over: Partial<PunchInput> = {}) =>
-  punch(await h.me(who), input(type, now, over), { ip: "196.188.1.1", userAgent: "test" }, now);
+
+/** The phone's answer to a fresh challenge, or null if the person may not punch at all. */
+async function proof(who: string, now: Date, phone?: Phone) {
+  const begun = await beginPunch(await h.me(who), now);
+  return begun.ok ? (phone ?? (await phoneOf(who))).assert(begun.options) : null;
+}
+
+/** A complete punch: approved phone, fingerprint, photo, entrance code, location. */
+async function go(who: string, type: string, now: Date, over: Partial<PunchInput> = {}) {
+  if (who !== "guest") await phoneOf(who);
+  const assertion = await proof(who, now);
+  return punch(await h.me(who), input(type, now, { assertion, ...over }), META, now);
+}
 
 describe("offices and entrance screens (§15.2)", () => {
   it("only Admins manage offices, and input is checked", async () => {
@@ -193,6 +251,7 @@ describe("punching (§15.1, §15.2)", () => {
     expect(day.punches[0]).toMatchObject({
       source: "PHONE",
       officeId,
+      deviceId: (await myDevices(await h.me("sara")))[0]!.id,
       accuracyM: 12,
       ip: "196.188.1.1",
       userAgent: "test",
@@ -287,14 +346,16 @@ describe("punching (§15.1, §15.2)", () => {
     expect(stored.reviewState).toBe("PENDING");
   });
 
-  it("records one punch when two arrive at once", async () => {
+  it("records one punch when the same request arrives three times at once", async () => {
     const now = at("09:00", "2026-12-15");
     const user = await h.me("sara");
+    // A double tap sends the same answer again: the challenge is used up by the first.
+    const assertion = await proof("sara", now);
     const results = await Promise.all(
-      [1, 2, 3].map(() => punch(user, input("CLOCK_IN", now), {}, now)),
+      [1, 2, 3].map(() => punch(user, input("CLOCK_IN", now, { assertion }), {}, now)),
     );
     expect(results.filter((r) => r.ok)).toHaveLength(1);
-    expect(results.filter((r) => !r.ok && r.code === "CONFLICT")).toHaveLength(2);
+    expect(results.filter((r) => !r.ok && r.code === "IDENTITY")).toHaveLength(2);
     expect(await prisma.attendancePunch.count({ where: { userId: h.users.sara, at: now } })).toBe(
       1,
     );
@@ -392,5 +453,179 @@ describe("punching (§15.1, §15.2)", () => {
     } finally {
       await setFlag(admin, "attendance", null, true);
     }
+  });
+});
+
+describe("proving the person (§15.3)", () => {
+  const day = "2026-12-22";
+
+  it("needs the notice, then an approved phone", async () => {
+    const hana = await h.me("hana");
+    expect(await beginPunch(hana, at("08:50", day))).toMatchObject({ ok: false, code: "NOTICE" });
+    expect(await beginRegistration(hana)).toMatchObject({ ok: false, code: "NOTICE" });
+    expect(
+      await punch(hana, input("CLOCK_IN", at("08:50", day)), META, at("08:50", day)),
+    ).toMatchObject({ ok: false, code: "NOTICE" });
+
+    expect((await acceptAttendanceNotice(hana, META)).ok).toBe(true);
+    expect(
+      await prisma.auditLog.count({
+        where: { actorId: h.users.hana, action: "attendance.notice_accept" },
+      }),
+    ).toBe(1);
+    // Accepting twice changes nothing.
+    await acceptAttendanceNotice(hana, META);
+    expect(
+      await prisma.auditLog.count({
+        where: { actorId: h.users.hana, action: "attendance.notice_accept" },
+      }),
+    ).toBe(1);
+
+    expect(await beginPunch(hana, at("08:50", day))).toMatchObject({ ok: false, code: "IDENTITY" });
+    expect(
+      await punch(hana, input("CLOCK_IN", at("08:50", day)), META, at("08:50", day)),
+    ).toMatchObject({ ok: false, code: "IDENTITY" });
+  });
+
+  it("a registered phone waits for the manager; nobody approves their own or a stranger's", async () => {
+    const { phone, deviceId } = await register("hana");
+    const stored = await prisma.attendanceDevice.findUniqueOrThrow({ where: { id: deviceId } });
+    expect(stored).toMatchObject({ state: "PENDING", userId: h.users.hana, label: "Test phone" });
+
+    // Still pending: no punch.
+    expect(await beginPunch(await h.me("hana"), at("08:55", day))).toMatchObject({
+      ok: false,
+      code: "IDENTITY",
+    });
+
+    expect(await decideDevice(await h.me("hana"), deviceId, true)).toMatchObject({
+      ok: false,
+      code: "FORBIDDEN",
+    });
+    // Abel is neither her manager nor an Admin: the phone does not exist for him.
+    expect(await decideDevice(await h.me("abel"), deviceId, true)).toMatchObject({
+      ok: false,
+      code: "NOT_FOUND",
+    });
+    expect(await pendingDevices(await h.me("abel"))).toEqual([]);
+    const waiting = await pendingDevices(await h.me("boss"));
+    expect(waiting.map((d) => [d.id, d.person])).toEqual([[deviceId, "Hana"]]);
+    expect((await pendingDevices(await h.me("admin"))).map((d) => d.id)).toContain(deviceId);
+
+    expect((await decideDevice(await h.me("boss"), deviceId, true)).ok).toBe(true);
+    expect(await decideDevice(await h.me("boss"), deviceId, true)).toMatchObject({
+      ok: false,
+      code: "CONFLICT",
+    });
+    phones.set("hana", phone);
+    expect(await myDevices(await h.me("hana"))).toMatchObject([{ id: deviceId, state: "ACTIVE" }]);
+    const log = await prisma.auditLog.findFirstOrThrow({
+      where: { entityId: deviceId, action: "attendance.device_approve" },
+    });
+    expect(log.actorId).toBe(h.users.boss);
+  });
+
+  it("refuses a punch without a real photo", async () => {
+    const now = at("08:58", day);
+    for (const photo of [
+      "",
+      "not a photo",
+      Buffer.alloc(5000, 1).toString("base64"),
+      jpeg(400_000),
+    ])
+      expect(await go("hana", "CLOCK_IN", now, { photo })).toMatchObject({
+        ok: false,
+        code: "PHOTO",
+      });
+  });
+
+  it("refuses another phone's answer, a missing answer and a replayed answer", async () => {
+    const now = at("09:00", day);
+    const hana = await h.me("hana");
+
+    // A colleague who knows the password, on their own phone.
+    const stranger = await proof("hana", now, newPhone());
+    expect(
+      await punch(hana, input("CLOCK_IN", now, { assertion: stranger }), META, now),
+    ).toMatchObject({ ok: false, code: "IDENTITY" });
+    // No challenge was asked for.
+    expect(await punch(hana, input("CLOCK_IN", now), META, now)).toMatchObject({
+      ok: false,
+      code: "IDENTITY",
+    });
+
+    const assertion = await proof("hana", now);
+    const first = await punch(hana, input("CLOCK_IN", now, { assertion }), META, now);
+    expect(first.ok).toBe(true);
+    // The same answer again, for the next punch.
+    const later = at("12:00", day);
+    expect(await punch(hana, input("LUNCH_OUT", later, { assertion }), META, later)).toMatchObject({
+      ok: false,
+      code: "IDENTITY",
+    });
+    // An answer to a challenge that has since expired.
+    const old = await proof("hana", later);
+    const tooLate = new Date(later.getTime() + 3 * 60_000);
+    expect(
+      await punch(hana, input("LUNCH_OUT", tooLate, { assertion: old }), META, tooLate),
+    ).toMatchObject({ ok: false, code: "IDENTITY" });
+  });
+
+  it("stores the photo for the person, their manager and Admins only, until it expires", async () => {
+    const p = await prisma.attendancePunch.findFirstOrThrow({
+      where: { userId: h.users.hana, type: "CLOCK_IN" },
+    });
+    const now = at("10:00", day);
+    const mine = await punchPhoto(await h.me("hana"), p.id, now);
+    expect(mine?.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+    expect(await punchPhoto(await h.me("boss"), p.id, now)).not.toBeNull();
+    expect(await punchPhoto(await h.me("admin"), p.id, now)).not.toBeNull();
+    expect(await punchPhoto(await h.me("abel"), p.id, now)).toBeNull();
+    expect(await punchPhoto(await h.me("guest"), p.id, now)).toBeNull();
+
+    // Looking at someone else's photo is audited; looking at your own is not.
+    const views = await prisma.auditLog.findMany({
+      where: { entityId: p.id, action: "attendance.photo_view" },
+    });
+    expect(views.map((v) => v.actorId).sort()).toEqual([h.users.boss, h.users.admin].sort());
+
+    // 90 days later the photo is gone for everyone; the punch remains.
+    const after = new Date(at("09:00", day).getTime() + 91 * 86_400_000);
+    expect(await punchPhoto(await h.me("hana"), p.id, after)).toBeNull();
+  });
+
+  it("a replacement phone works only once approved, and then the old one stops", async () => {
+    const oldPhone = phones.get("hana")!;
+    const { phone: newer, deviceId } = await register("hana");
+
+    // Waiting for approval: the old phone still works, the new one does not.
+    const t1 = at("12:30", day);
+    const early = await proof("hana", t1, newer);
+    expect(
+      await punch(await h.me("hana"), input("LUNCH_OUT", t1, { assertion: early }), META, t1),
+    ).toMatchObject({ ok: false, code: "IDENTITY" });
+    expect((await go("hana", "LUNCH_OUT", t1)).ok).toBe(true);
+
+    expect((await decideDevice(await h.me("admin"), deviceId, true)).ok).toBe(true);
+    const states = await prisma.attendanceDevice.findMany({
+      where: { userId: h.users.hana },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(states.map((d) => d.state)).toEqual(["REVOKED", "ACTIVE"]);
+
+    const t2 = at("13:20", day);
+    const stale = await proof("hana", t2, oldPhone);
+    expect(
+      await punch(await h.me("hana"), input("LUNCH_IN", t2, { assertion: stale }), META, t2),
+    ).toMatchObject({ ok: false, code: "IDENTITY" });
+    phones.set("hana", newer);
+    expect((await go("hana", "LUNCH_IN", t2)).ok).toBe(true);
+
+    // The person can remove their own phone; then nothing can punch.
+    expect((await revokeDevice(await h.me("hana"), deviceId)).ok).toBe(true);
+    expect(await beginPunch(await h.me("hana"), at("17:30", day))).toMatchObject({
+      ok: false,
+      code: "IDENTITY",
+    });
   });
 });
