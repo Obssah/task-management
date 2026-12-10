@@ -24,6 +24,7 @@ import {
   fanOutHooks,
   type IntegrationPayload,
 } from "../src/server/integrations/webhooks";
+import { runAttendanceJobs } from "../src/server/attendance/jobs";
 import { runRetention } from "../src/server/retention";
 import { runDueReminders } from "../src/server/reminders";
 import { purgeTrash, runScheduledRecurrences } from "../src/server/tasks/service";
@@ -109,6 +110,8 @@ async function main() {
   );
   // §9 exports are background jobs; scheduled reports queue exports when due.
   await queue.upsertJobScheduler("exports", { every: 2_000 }, { name: "exports" });
+  // §15 attendance: clock-in reminders, forgotten clock outs, absences, photo retention.
+  await queue.upsertJobScheduler("attendance", { every: 300_000 }, { name: "attendance" });
   // §10 imports: one job per run; a job abandoned by a dead worker resumes after 5 minutes.
   await queue.upsertJobScheduler("imports", { every: 2_000 }, { name: "imports" });
 
@@ -121,6 +124,7 @@ async function main() {
       if (job.name === "trash-purge") return { purged: await purgeTrash() };
       if (job.name === "kpi-snapshot") return await runKpiSnapshots(new Date(), prisma);
       if (job.name === "imports") return { created: await runImports(prisma) };
+      if (job.name === "attendance") return await runAttendanceJobs(new Date(), prisma);
       if (job.name === "exports") {
         const scheduled = await runReportSchedules(prisma);
         return { scheduled, built: await runExports(prisma) };

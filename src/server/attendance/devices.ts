@@ -7,6 +7,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { isUuid } from "../access";
 import { recordEvent } from "../audit";
+import { notify } from "../notifications/enqueue";
 import { prisma } from "../db";
 import type { CurrentUser } from "../session";
 import { registrationOptions, site, verifyRegistration } from "./passkey";
@@ -210,6 +211,15 @@ export async function finishRegistration(
       userAgent: meta.userAgent ?? null,
       notify: [user.id, ...(await approversFor(tx, user.id, user.orgId))],
     });
+    await notify(tx, {
+      orgId: user.orgId,
+      kind: "attendance_device",
+      recipients: await approversFor(tx, user.id, user.orgId),
+      actorId: user.id,
+      title: `${user.name} registered an attendance phone`,
+      body: "It cannot be used until you approve it. Check it is really their phone.",
+      url: "/attendance/review",
+    });
     return { ok: true as const, id: device.id };
   });
 }
@@ -281,6 +291,19 @@ export async function decideDevice(
       changes: { userId: device.userId, label: device.label },
       source: "WEB",
       notify: [device.userId],
+    });
+    await notify(tx, {
+      orgId: viewer.orgId,
+      kind: "attendance_device",
+      recipients: [device.userId],
+      actorId: viewer.id,
+      title: approve
+        ? "Your attendance phone is approved"
+        : "Your attendance phone was not approved",
+      body: approve
+        ? "You can clock in with it from now on."
+        : "Talk to your manager, then register the phone again.",
+      url: "/attendance",
     });
     return { ok: true as const };
   });

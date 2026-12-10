@@ -156,29 +156,31 @@ model Organization {
 }
 
 model User {
-  id                 String        @id @default(uuid()) @db.Uuid
-  orgId              String        @map("org_id") @db.Uuid
-  email              String
-  name               String
-  emailVerified      Boolean       @default(false) @map("email_verified")
-  image              String?
-  twoFactorEnabled   Boolean       @default(false) @map("two_factor_enabled")
-  orgRole            OrgRole       @default(MEMBER) @map("org_role")
-  reportingManagerId String?       @map("reporting_manager_id") @db.Uuid
-  timezone           String        @default("UTC")
+  id                   String        @id @default(uuid()) @db.Uuid
+  orgId                String        @map("org_id") @db.Uuid
+  email                String
+  name                 String
+  emailVerified        Boolean       @default(false) @map("email_verified")
+  image                String?
+  twoFactorEnabled     Boolean       @default(false) @map("two_factor_enabled")
+  orgRole              OrgRole       @default(MEMBER) @map("org_role")
+  reportingManagerId   String?       @map("reporting_manager_id") @db.Uuid
+  timezone             String        @default("UTC")
   /// §5.1: null = inherit.
-  tracking           TrackingMode? @map("tracking")
-  locale             String        @default("en")
-  weekStart          Int           @default(1) @map("week_start")
-  deactivatedAt      DateTime?     @map("deactivated_at")
+  tracking             TrackingMode? @map("tracking")
+  locale               String        @default("en")
+  weekStart            Int           @default(1) @map("week_start")
+  deactivatedAt        DateTime?     @map("deactivated_at")
   /// §6.2: when the person acknowledged the onboarding privacy notice.
-  privacyNoticeAt    DateTime?     @map("privacy_notice_at")
+  privacyNoticeAt      DateTime?     @map("privacy_notice_at")
   /// §15.9 when the person accepted the attendance notice; required before the first punch.
-  attendanceNoticeAt DateTime?     @map("attendance_notice_at")
+  attendanceNoticeAt   DateTime?     @map("attendance_notice_at")
+  /// §15.8 the local date of the last clock-in reminder, so it is sent once a day.
+  attendanceRemindedOn String?       @map("attendance_reminded_on")
   /// §6.3: erasure replaced the person's identity with a pseudonym.
-  erasedAt           DateTime?     @map("erased_at")
-  createdAt          DateTime      @default(now()) @map("created_at")
-  updatedAt          DateTime      @default(now()) @updatedAt @map("updated_at")
+  erasedAt             DateTime?     @map("erased_at")
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @default(now()) @updatedAt @map("updated_at")
 
   org              Organization          @relation(fields: [orgId], references: [id])
   sessions         Session[]

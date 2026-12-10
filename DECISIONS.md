@@ -759,6 +759,16 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
 - A field permit covers at most 31 days and cannot be granted for days already past (those
   need a correction). A field punch is asked for by the phone; without a permit it is
   refused and never falls back to the office rules.
+- The worker runs the attendance jobs every five minutes. Reminders, absences and forgotten
+  days only concern people with an approved phone, so nobody is chased or marked absent
+  before they have set attendance up. A reminder is sent once a day, within two hours after
+  the grace period. Absences are looked for three days back, so a short worker stop leaves
+  no gap; a longer one is filled in by corrections.
+- A day is marked absent only once it can no longer be clocked into and closed normally
+  (the scheduled end plus the auto-close time). Leave and holidays get no row: the schedule
+  already says the person was not expected.
+- The monthly export is one more kind of report export (same queue, same seven-day link,
+  same audit entries), for Admins only. Rejected and replaced punches are left out of it.
 - Shared kiosk tablet: left out (owner's choice, own phones only). A manager records the
   punch through a correction when a phone is unavailable.
 

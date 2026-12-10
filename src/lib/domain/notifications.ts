@@ -131,6 +131,42 @@ export const TRIGGERS = {
     email: false,
     canBeMandatory: false,
   },
+  // §15.8 attendance.
+  clock_in_reminder: {
+    label: "Reminder to clock in",
+    priority: "NORMAL",
+    push: true,
+    email: false,
+    canBeMandatory: true,
+  },
+  clock_out_missing: {
+    label: "Clock out missing",
+    priority: "NORMAL",
+    push: true,
+    email: true,
+    canBeMandatory: true,
+  },
+  attendance_flag: {
+    label: "Punch to review",
+    priority: "NORMAL",
+    push: true,
+    email: false,
+    canBeMandatory: true,
+  },
+  attendance_correction: {
+    label: "Attendance correction asked or decided",
+    priority: "NORMAL",
+    push: true,
+    email: false,
+    canBeMandatory: true,
+  },
+  attendance_device: {
+    label: "Attendance phone waiting or decided",
+    priority: "NORMAL",
+    push: true,
+    email: true,
+    canBeMandatory: true,
+  },
 } as const satisfies Record<string, TriggerDef>;
 
 export type TriggerKind = keyof typeof TRIGGERS;
