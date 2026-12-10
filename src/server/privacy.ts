@@ -408,6 +408,10 @@ export async function erasePerson(user: CurrentUser, personId: string): Promise<
     await tx.twoFactor.deleteMany({ where: { userId: p.id } });
     await tx.pushSubscription.deleteMany({ where: { userId: p.id } });
     await tx.userActivity.deleteMany({ where: { userId: p.id } });
+    // §15.9: attendance photos and the phone's passkey go; the punches stay, like audit rows.
+    await tx.attendancePhoto.deleteMany({ where: { userId: p.id } });
+    await tx.attendanceDevice.deleteMany({ where: { userId: p.id } });
+    await tx.attendanceChallenge.deleteMany({ where: { userId: p.id } });
     await tx.taskView.deleteMany({ where: { userId: p.id } });
     await tx.leave.deleteMany({ where: { userId: p.id } });
     await recordEvent(tx, {

@@ -173,6 +173,8 @@ model User {
   deactivatedAt      DateTime?     @map("deactivated_at")
   /// §6.2: when the person acknowledged the onboarding privacy notice.
   privacyNoticeAt    DateTime?     @map("privacy_notice_at")
+  /// §15.9 when the person accepted the attendance notice; required before the first punch.
+  attendanceNoticeAt DateTime?     @map("attendance_notice_at")
   /// §6.3: erasure replaced the person's identity with a pseudonym.
   erasedAt           DateTime?     @map("erased_at")
   createdAt          DateTime      @default(now()) @map("created_at")
@@ -1747,6 +1749,8 @@ model AttendancePunch {
   reviewState    PunchReview   @default(NONE) @map("review_state")
   reviewedById   String?       @map("reviewed_by_id") @db.Uuid
   reviewedAt     DateTime?     @map("reviewed_at")
+  /// §15.3 the approved phone whose passkey answered for this punch.
+  deviceId       String?       @map("device_id") @db.Uuid
   /// Set when a correction replaced this punch.
   supersededById String?       @map("superseded_by_id") @db.Uuid
   createdById    String?       @map("created_by_id") @db.Uuid
@@ -1756,4 +1760,67 @@ model AttendancePunch {
   @@index([userId, at])
   @@index([orgId, reviewState])
   @@map("attendance_punches")
+}
+
+enum AttendanceDeviceState {
+  /// Registered, waiting for the reporting manager or an Admin.
+  PENDING
+  ACTIVE
+  /// Rejected, replaced or removed.
+  REVOKED
+}
+
+/// §15.3 a person's attendance phone: the passkey made on it. One active phone per person
+/// (a partial unique index in the migration).
+model AttendanceDevice {
+  id           String                @id @default(uuid()) @db.Uuid
+  orgId        String                @map("org_id") @db.Uuid
+  userId       String                @map("user_id") @db.Uuid
+  credentialId String                @unique @map("credential_id")
+  publicKey    Bytes                 @map("public_key")
+  counter      BigInt                @default(0)
+  transports   String[]              @default([])
+  /// The passkey is synced by the phone maker's account, so it can exist on other devices.
+  synced       Boolean               @default(false)
+  label        String
+  userAgent    String?               @map("user_agent")
+  state        AttendanceDeviceState @default(PENDING)
+  decidedById  String?               @map("decided_by_id") @db.Uuid
+  decidedAt    DateTime?             @map("decided_at")
+  lastUsedAt   DateTime?             @map("last_used_at")
+  createdAt    DateTime              @default(now()) @map("created_at")
+
+  @@index([userId, state])
+  @@index([orgId, state])
+  @@map("attendance_devices")
+}
+
+/// A passkey challenge waiting for the phone's answer. Single use, short-lived.
+model AttendanceChallenge {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  /// "register" or "punch"
+  purpose   String
+  challenge String
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
+  @@map("attendance_challenges")
+}
+
+/// §15.3, §15.9 the photo taken with a punch. Kept apart from the punch so lists never load
+/// image bytes, and deleted when it expires; the punch stays.
+model AttendancePhoto {
+  punchId   String   @id @map("punch_id") @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  data      Bytes
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@index([userId])
+  @@map("attendance_photos")
 }

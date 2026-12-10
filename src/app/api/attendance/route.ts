@@ -1,9 +1,10 @@
 /**
- * Attendance punches (SPEC.md §15.1, §15.2). GET: the person's current day and the punches
- * allowed next. POST: make a punch with the entrance code and the phone's location.
+ * Attendance punches (SPEC.md §15.1 to §15.3). GET: the person's current day and the punches
+ * allowed next. PUT: the passkey challenge for a punch. POST: make the punch with the phone's
+ * answer, a photo, the entrance code and the phone's location.
  */
 import { NextResponse } from "next/server";
-import { attendanceToday, punch, type PunchInput } from "@/server/attendance/punch";
+import { attendanceToday, beginPunch, punch, type PunchInput } from "@/server/attendance/punch";
 import { allow, tooMany } from "@/server/rate-limit";
 import { getCurrentUser } from "@/server/session";
 
@@ -15,6 +16,9 @@ const STATUS = {
   CODE: 422,
   OUTSIDE: 422,
   IMPRECISE: 422,
+  NOTICE: 403,
+  IDENTITY: 403,
+  PHOTO: 422,
 } as const;
 
 /** The session cookie is SameSite=Lax already; a browser always sends Origin on a cross-site POST. */
@@ -29,6 +33,18 @@ export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ ok: false }, { status: 401 });
   const r = await attendanceToday(user);
+  return NextResponse.json(r, {
+    status: r.ok ? 200 : STATUS[r.code],
+    headers: { "cache-control": "no-store" },
+  });
+}
+
+export async function PUT(req: Request) {
+  const user = await getCurrentUser();
+  if (crossSite(req)) return NextResponse.json({ ok: false }, { status: 403 });
+  if (!user) return NextResponse.json({ ok: false }, { status: 401 });
+  if (!(await allow("punch", user.id))) return tooMany();
+  const r = await beginPunch(user);
   return NextResponse.json(r, {
     status: r.ok ? 200 : STATUS[r.code],
     headers: { "cache-control": "no-store" },
@@ -50,6 +66,8 @@ export async function POST(req: Request) {
       latitude: Number(body.latitude),
       longitude: Number(body.longitude),
       accuracyM: Number(body.accuracyM),
+      assertion: body.assertion,
+      photo: String(body.photo ?? ""),
     },
     {
       ip: req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,

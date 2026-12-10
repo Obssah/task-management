@@ -1,8 +1,8 @@
 /**
- * Punching in and out (SPEC.md §15.1, §15.2). A punch is accepted only with the entrance code
- * of an office and a location inside its radius; its time is the server's clock. Identity
- * (approved phone, passkey, photo: §15.3) is added in WORKPLAN A2; the feature flag stays off
- * until then.
+ * Punching in and out (SPEC.md §15.1 to §15.3). A punch is accepted only when it proves the
+ * person (a passkey check on their approved phone, and a photo taken at that moment), the
+ * place (the entrance code of an office and a location inside its radius) and the time (the
+ * server's clock: the phone never sends one).
  */
 import { Prisma, type PunchType as DbPunchType } from "@prisma/client";
 import {
@@ -25,7 +25,9 @@ import { recordEvent } from "../audit";
 import { prisma } from "../db";
 import type { CurrentUser } from "../session";
 import { closeIncomplete, isForgotten, scheduledWindow } from "./days";
-import { attendanceGate, refuse, type AttendanceResult } from "./scope";
+import { identityGate, issueChallenge, takeChallenge } from "./devices";
+import { assertionOptions, site, verifyAssertion } from "./passkey";
+import { attendanceGate, canViewAttendance, refuse, type AttendanceResult } from "./scope";
 
 export interface PunchInput {
   type: string;
@@ -34,6 +36,10 @@ export interface PunchInput {
   latitude: number;
   longitude: number;
   accuracyM: number;
+  /** The phone's answer to the challenge from `beginPunch`. */
+  assertion: unknown;
+  /** A JPEG from the front camera, base64. */
+  photo: string;
 }
 
 export interface PunchMeta {
@@ -70,6 +76,7 @@ const RULES = {
   attendanceLunchMaxMin: true,
   attendanceAccuracyM: true,
   attendanceAutoCloseMin: true,
+  attendancePhotoDays: true,
 } as const;
 
 const LIVE = { where: { supersededById: null }, orderBy: { at: "asc" as const } };
@@ -122,17 +129,81 @@ export async function attendanceToday(
 const isDuplicate = (e: unknown) =>
   e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 
+/** A phone photo scaled to about 480 px is 20 to 80 KB; this leaves room and stops abuse. */
+export const PHOTO_BYTES = { min: 1_000, max: 300_000 };
+
+/** The photo's bytes, or null if it is missing, too big or not a JPEG. */
+export function decodePhoto(photo: unknown): Buffer | null {
+  if (typeof photo !== "string" || photo.length > PHOTO_BYTES.max * 1.4) return null;
+  const data = Buffer.from(photo.replace(/^data:image\/jpeg;base64,/, ""), "base64");
+  if (data.length < PHOTO_BYTES.min || data.length > PHOTO_BYTES.max) return null;
+  const jpeg = data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+  return jpeg ? data : null;
+}
+
+const activeDevice = (userId: string) =>
+  prisma.attendanceDevice.findFirst({ where: { userId, state: "ACTIVE" } });
+
+const NO_PHONE = "Register your attendance phone first, and wait for your manager to approve it.";
+
+/** Step one of a punch: the challenge the person's approved phone must answer. */
+export async function beginPunch(
+  user: CurrentUser,
+  now = new Date(),
+): Promise<AttendanceResult<{ options: Awaited<ReturnType<typeof assertionOptions>> }>> {
+  const gate = await identityGate(user);
+  if (gate) return gate;
+  const device = await activeDevice(user.id);
+  if (!device) return refuse(NO_PHONE, "IDENTITY");
+  const options = await assertionOptions(site(), { ...device, counter: Number(device.counter) });
+  await issueChallenge(prisma, user.id, "punch", options.challenge, now);
+  return { ok: true, options };
+}
+
+/**
+ * The photo of a punch, for the person, their reporting manager and Admins (§15.7). Looking
+ * at someone else's photo is audited.
+ */
+export async function punchPhoto(
+  viewer: CurrentUser,
+  punchId: string,
+  now = new Date(),
+): Promise<Buffer | null> {
+  if ((await attendanceGate(viewer)) || !isUuid(punchId)) return null;
+  const photo = await prisma.attendancePhoto.findFirst({
+    where: { punchId, orgId: viewer.orgId, expiresAt: { gt: now } },
+  });
+  if (!photo || !(await canViewAttendance(viewer, photo.userId))) return null;
+  if (photo.userId !== viewer.id)
+    await prisma.$transaction((tx) =>
+      recordEvent(tx, {
+        orgId: viewer.orgId,
+        actorId: viewer.id,
+        action: "attendance.photo_view",
+        entityType: "attendance_punch",
+        entityId: punchId,
+        changes: { userId: photo.userId },
+        source: "WEB",
+      }),
+    );
+  return Buffer.from(photo.data);
+}
+
 export async function punch(
   user: CurrentUser,
   input: PunchInput,
   meta: PunchMeta = {},
   now = new Date(),
 ): Promise<AttendanceResult<{ punch: PunchView; next: PunchType[] }>> {
-  const gate = await attendanceGate(user);
+  const gate = await identityGate(user);
   if (gate) return gate;
 
   const type = input.type as PunchType;
   if (!PUNCH_TYPES.includes(type)) return refuse("Unknown punch.", "INVALID");
+  const device = await activeDevice(user.id);
+  if (!device) return refuse(NO_PHONE, "IDENTITY");
+  const photo = decodePhoto(input.photo);
+  if (!photo) return refuse("Take the photo with your phone's front camera.", "PHOTO");
   const position = { latitude: Number(input.latitude), longitude: Number(input.longitude) };
   const accuracy = Number(input.accuracyM);
   if (!validCoordinates(position) || !Number.isFinite(accuracy) || accuracy < 0)
@@ -167,10 +238,35 @@ export async function punch(
           "IMPRECISE",
         );
 
+  // Person: the approved phone answers the challenge, unlocked by its owner. Checked last so
+  // a wrong place never uses up the challenge; the challenge itself is single use.
+  const challenge = await takeChallenge(prisma, user.id, "punch", now);
+  const proof = challenge
+    ? await verifyAssertion(
+        site(),
+        challenge,
+        { ...device, counter: Number(device.counter) },
+        input.assertion,
+      )
+    : null;
+  if (!proof)
+    return refuse(
+      "Your phone could not confirm it is you. Try again with your fingerprint or face.",
+      "IDENTITY",
+    );
+
   try {
     return await prisma.$transaction(async (tx) => {
       // One punch at a time per person: two phones or a double tap queue up here.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"attendance:" + user.id}))`;
+
+      // The phone must still be the approved one, and its counter must not have been used.
+      const used = await tx.attendanceDevice.updateMany({
+        where: { id: device.id, state: "ACTIVE", counter: device.counter },
+        data: { counter: proof.counter, lastUsedAt: now },
+      });
+      if (used.count === 0)
+        return refuse("Your phone could not confirm it is you. Try again.", "IDENTITY");
 
       let day = await tx.attendanceDay.findFirst({
         where: { userId: user.id, state: "OPEN" },
@@ -253,6 +349,7 @@ export async function punch(
           at: now,
           source: "PHONE",
           officeId: office.id,
+          deviceId: device.id,
           latitude: position.latitude,
           longitude: position.longitude,
           accuracyM: accuracy,
@@ -262,6 +359,16 @@ export async function punch(
           flags,
           reviewState: flags.length > 0 ? "PENDING" : "NONE",
           createdById: user.id,
+        },
+      });
+
+      await tx.attendancePhoto.create({
+        data: {
+          punchId: created.id,
+          orgId: user.orgId,
+          userId: user.id,
+          data: new Uint8Array(photo),
+          expiresAt: new Date(now.getTime() + rules.attendancePhotoDays * 86_400_000),
         },
       });
 

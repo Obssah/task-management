@@ -11,7 +11,21 @@ export type AttendanceResult<T = object> =
   | {
       ok: false;
       error: string;
-      code: "NOT_FOUND" | "FORBIDDEN" | "INVALID" | "CONFLICT" | "CODE" | "OUTSIDE" | "IMPRECISE";
+      code:
+        | "NOT_FOUND"
+        | "FORBIDDEN"
+        | "INVALID"
+        | "CONFLICT"
+        /** The entrance code is wrong or too old. */
+        | "CODE"
+        | "OUTSIDE"
+        | "IMPRECISE"
+        /** The attendance notice has not been accepted (§15.9). */
+        | "NOTICE"
+        /** No approved phone, or its passkey check failed (§15.3). */
+        | "IDENTITY"
+        /** The punch photo is missing or not a photo (§15.3). */
+        | "PHOTO";
     };
 
 export type Refusal = Extract<AttendanceResult, { ok: false }>;
