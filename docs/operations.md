@@ -121,10 +121,14 @@ Off until an Admin switches the `attendance` feature on (it must also be listed 
 - **Passkeys are tied to the site address.** They are made for the host in `APP_URL`. If
   that host changes, every registered phone stops working and each person registers again,
   so settle the address before people enrol.
-- **Entrance screen.** An Admin creates the office (pin and radius), then pairs a screen and
-  gets a link that is shown once. Open it on the device at the entrance and leave it on. The
-  code changes every 30 seconds, so the device needs the network and a correct clock. A lost
-  or replaced device: revoke the screen and pair a new one.
+- **Entrance screen.** Under Admin settings, Attendance, an Admin adds the office (pin and
+  radius), then adds an entrance screen and gets a link that is shown once. Open it on the device at the entrance and leave it on. The
+  code changes every 30 seconds, so the device needs the network; its own clock does not
+  matter. Turn off its sleep and screen lock. The same page says whether each screen is
+  showing codes or has gone silent. A lost or replaced device: remove the screen and add a
+  new one.
+- **Rules** (grace period, longest lunch, location accuracy, closing forgotten days, photo
+  retention) are on that page too. A change counts from the next punch on.
 - **Server clock.** Punch times come from the server only. Keep the hosts on NTP.
 - **Worker.** The `attendance` job runs every five minutes: clock-in reminders, closing days
   with no clock out, marking absences, deleting expired photos. If the worker is down for

@@ -37,7 +37,7 @@ function officeProblem(i: OfficeInput): string | null {
   const name = i.name?.trim() ?? "";
   if (name.length < 1 || name.length > 100)
     return "Give the office a name of up to 100 characters.";
-  if (!validCoordinates(i)) return "Set the office pin on the map.";
+  if (!validCoordinates(i)) return "Set the office pin: a latitude and a longitude.";
   if (!Number.isInteger(i.radiusM) || i.radiusM < RADIUS.min || i.radiusM > RADIUS.max)
     return `The radius must be between ${RADIUS.min} and ${RADIUS.max} metres.`;
   if (!validTimezone(i.timezone)) return "Choose a valid time zone.";
@@ -260,6 +260,8 @@ export async function revokeDisplay(
 
 export interface DisplayCode {
   office: string;
+  /** The screen's clock shows the office's time. */
+  timezone: string;
   /** What the QR code holds: the punch page with the office and the current code. */
   url: string;
   expiresAt: string;
@@ -279,7 +281,9 @@ export async function displayCode(token: string, now = new Date()): Promise<Disp
       orgId: true,
       revokedAt: true,
       lastSeenAt: true,
-      office: { select: { id: true, name: true, qrSecret: true, archivedAt: true } },
+      office: {
+        select: { id: true, name: true, timezone: true, qrSecret: true, archivedAt: true },
+      },
     },
   });
   if (!display || display.revokedAt || display.office.archivedAt) return null;
@@ -293,6 +297,7 @@ export async function displayCode(token: string, now = new Date()): Promise<Disp
   url.searchParams.set("c", code);
   return {
     office: display.office.name,
+    timezone: display.office.timezone,
     url: url.href,
     expiresAt: codeExpiresAt(now).toISOString(),
     serverNow: now.toISOString(),

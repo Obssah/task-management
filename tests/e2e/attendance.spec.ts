@@ -5,10 +5,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
-import { codeStep, entranceCode } from "../../src/lib/domain/attendance-code";
 import { stateFor, USERS } from "./helpers";
 
-const DEMO_ORG_ID = "00000000-0000-4000-8000-000000000001";
 const OFFICE = { latitude: 9.0108, longitude: 38.7613 };
 
 const prisma = new PrismaClient();
@@ -51,11 +49,15 @@ async function withPasskeys(page: Page) {
   });
 }
 
-/** The link the entrance screen shows right now. */
+/** The key of the entrance screen paired in the first test. */
+let screenKey = "";
+
+/** What the entrance screen's QR code holds right now. */
 async function entranceLink() {
-  const office = await prisma.office.findFirstOrThrow({ where: { orgId: DEMO_ORG_ID } });
-  const code = entranceCode(office.qrSecret, office.id, codeStep(new Date()));
-  return `/attendance/punch?o=${office.id}&c=${code}`;
+  const res = await fetch(`${test.info().project.use.baseURL}/api/attendance/display`, {
+    headers: { authorization: `Bearer ${screenKey}` },
+  });
+  return ((await res.json()) as { url: string }).url;
 }
 
 async function accessible(page: Page) {
@@ -68,6 +70,101 @@ async function accessible(page: Page) {
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(0);
 }
+
+test("an Admin sets up the office and its entrance screen @phone-only", async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const desk = await browser.newContext({
+    baseURL,
+    storageState: stateFor("admin"),
+    viewport: { width: 1280, height: 800 },
+  });
+  const admin = await desk.newPage();
+  admin.on("dialog", (d) => void d.accept());
+  await admin.goto("/admin?section=attendance");
+  await expect(admin.getByRole("heading", { name: "Offices" })).toBeVisible();
+
+  // An office needs a real pin; a wrong one is explained in place.
+  await admin.getByRole("button", { name: "Add an office" }).click();
+  const form = admin.getByRole("dialog", { name: "Add an office" });
+  const branch = `Branch ${Date.now()}`;
+  await form.getByLabel("Name").fill(branch);
+  await form.getByLabel("Pin (latitude, longitude)").fill("Bole road");
+  await form.getByRole("button", { name: "Save office" }).click();
+  await expect(form.getByText(/Write the pin as latitude, longitude/)).toBeVisible();
+  await form.getByLabel("Pin (latitude, longitude)").fill("8.9806, 38.7578");
+  await form.getByRole("button", { name: "Save office" }).click();
+  await expect(admin.getByRole("button", { name: `Edit ${branch}` })).toBeVisible();
+  await admin.getByRole("button", { name: `Archive ${branch}` }).click();
+  await expect(admin.getByRole("button", { name: `Restore ${branch}` })).toBeVisible();
+
+  // Pair a screen: its link is shown once, and opens the code without signing in.
+  const head = admin.getByRole("listitem").filter({ hasText: "Head office" }).first();
+  const door = `Front door ${Date.now()}`;
+  const pair = async (label: string) => {
+    await head.getByRole("button", { name: "Add an entrance screen" }).click();
+    await admin.getByLabel("Name of the screen").fill(label);
+    await admin.getByRole("button", { name: "Create link" }).click();
+    const url = await admin.getByLabel("Link for the screen").inputValue();
+    await accessible(admin);
+    await admin.getByRole("button", { name: "Done" }).click();
+    return url;
+  };
+  const url = await pair(door);
+  screenKey = url.split("/display/")[1]!;
+  const entrance = await browser.newContext({
+    baseURL,
+    storageState: { cookies: [], origins: [] },
+    viewport: { width: 1080, height: 1920 },
+  });
+  const screen = await entrance.newPage();
+  await screen.goto(url);
+  await expect(screen.getByRole("heading", { name: "Head office" })).toBeVisible();
+  const qr = screen.getByRole("img", { name: /Entrance code/ });
+  await expect(qr).toHaveJSProperty("complete", true);
+  await accessible(screen);
+  // The code changes by itself.
+  const first = await qr.getAttribute("src");
+  await expect.poll(() => qr.getAttribute("src"), { timeout: 35_000 }).not.toBe(first);
+  // The Admin sees that the screen is alive.
+  await admin.reload();
+  await expect(head.getByRole("listitem").filter({ hasText: door })).toContainText("showing codes");
+
+  // A removed screen goes dark.
+  const spare = `Spare ${Date.now()}`;
+  const spareUrl = await pair(spare);
+  await head.getByRole("button", { name: `Remove ${spare}` }).click();
+  await expect(head.getByText(spare)).toHaveCount(0);
+  await screen.goto(spareUrl);
+  await expect(screen.getByRole("heading", { name: "This screen isn’t paired" })).toBeVisible();
+  await entrance.close();
+
+  // Rules: out of range is refused with the reason, and a good value is kept.
+  await admin.getByLabel("Grace period (minutes)").fill("500");
+  await admin.getByRole("button", { name: "Save rules" }).click();
+  await expect(
+    admin.getByText("The grace period must be between 0 and 120 minutes."),
+  ).toBeVisible();
+  await admin.getByLabel("Grace period (minutes)").fill("12");
+  await admin.getByRole("button", { name: "Save rules" }).click();
+  await expect(admin.getByText("Attendance rules saved.")).toBeVisible();
+  await admin.reload();
+  await expect(admin.getByLabel("Grace period (minutes)")).toHaveValue("12");
+
+  // The month's export is built in the background and offered for download.
+  await admin.getByRole("button", { name: "Export", exact: true }).click();
+  const file = admin.getByRole("link", { name: /Download attendance-.*xlsx/ }).first();
+  await expect(file).toBeVisible({ timeout: 30_000 });
+  expect((await admin.request.get((await file.getAttribute("href"))!)).ok()).toBe(true);
+  await accessible(admin);
+
+  // The same page on a phone.
+  await admin.setViewportSize({ width: 390, height: 844 });
+  await accessible(admin);
+  await desk.close();
+});
 
 test("a working day, for the person and their manager @phone-only", async ({
   page,

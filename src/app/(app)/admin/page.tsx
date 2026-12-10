@@ -1,5 +1,15 @@
 import type { Metadata } from "next";
-import { Activity, Clock, Gauge, Layers, Plug, ScrollText, Shield, Users } from "lucide-react";
+import {
+  Activity,
+  Clock,
+  Gauge,
+  Layers,
+  Plug,
+  ScrollText,
+  Shield,
+  UserCheck,
+  Users,
+} from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/misc";
@@ -13,9 +23,15 @@ import { activitySettings } from "@/server/activity";
 import { listAuditLog } from "@/server/audit-log";
 import { listLeave } from "@/server/privacy";
 import { parseWeights } from "@/lib/domain/kpi";
+import { localDate } from "@/lib/domain/timer";
+import { listOffices } from "@/server/attendance/offices";
+import { attendanceRules } from "@/server/attendance/rules";
+import { isEnabled } from "@/server/flags";
+import { listExports } from "@/server/kpi/exports";
 import { integrationSettings, RESTRICTED_KINDS } from "@/server/integrations/settings";
 import { IntegrationsSection } from "./integrations-section";
 import { ActivitySection } from "./activity-section";
+import { AttendanceSection, type OfficeView } from "./attendance-section";
 import { ScorecardSection } from "./scorecard-section";
 import { TrackingSection } from "./admin";
 import { AuditSection, type AuditFilterView } from "./audit-section";
@@ -30,6 +46,7 @@ type Section =
   | "workspaces"
   | "security"
   | "tracking"
+  | "attendance"
   | "activity"
   | "scorecards"
   | "integrations"
@@ -44,12 +61,14 @@ export default async function AdminPage({
   const isSuper = user.orgRole === "SUPER_ADMIN";
   if (user.orgRole !== "ADMIN" && !isSuper) notFound();
   const params = await searchParams;
+  const attendance = await isEnabled(user.orgId, "attendance");
   const requested = params.section as Section | undefined;
   const sections: { id: Section; label: string; icon: typeof Users }[] = [
     { id: "users", label: "Users", icon: Users },
     { id: "workspaces", label: "Workspaces", icon: Layers },
     ...(isSuper ? [{ id: "security" as const, label: "Security", icon: Shield }] : []),
     { id: "tracking", label: "Time tracking", icon: Clock },
+    ...(attendance ? [{ id: "attendance" as const, label: "Attendance", icon: UserCheck }] : []),
     { id: "activity", label: "Activity and privacy", icon: Activity },
     { id: "scorecards", label: "Scorecards", icon: Gauge },
     { id: "integrations", label: "Integrations", icon: Plug },
@@ -91,6 +110,7 @@ export default async function AdminPage({
           )}
           {section === "security" && isSuper && <SecurityData orgId={user.orgId} />}
           {section === "tracking" && <TrackingData />}
+          {section === "attendance" && <AttendanceData />}
           {section === "activity" && <ActivityData orgId={user.orgId} />}
           {section === "scorecards" && <ScorecardData orgId={user.orgId} />}
           {section === "integrations" && <IntegrationsData />}
@@ -225,6 +245,39 @@ async function TrackingData() {
   const first = settings.workspaces[0]?.id;
   const who = first ? ((await whoIsTracked(user, first)) ?? []) : [];
   return <TrackingSection settings={settings} initialWho={who} />;
+}
+
+async function AttendanceData() {
+  const user = await requireUser();
+  const [offices, rules, exports] = await Promise.all([
+    listOffices(user),
+    attendanceRules(user),
+    listExports(user),
+  ]);
+  if (!rules) notFound();
+  const view: OfficeView[] = offices.map((o) => ({
+    id: o.id,
+    name: o.name,
+    latitude: o.latitude,
+    longitude: o.longitude,
+    radiusM: o.radiusM,
+    timezone: o.timezone,
+    archived: o.archivedAt !== null,
+    displays: (o.displays ?? []).map((d) => ({
+      id: d.id,
+      label: d.label,
+      lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
+    })),
+  }));
+  return (
+    <AttendanceSection
+      offices={view}
+      rules={rules}
+      exports={exports.filter((e) => e.kind === "attendance")}
+      timezone={user.timezone}
+      month={localDate(new Date(), user.timezone).slice(0, 7)}
+    />
+  );
 }
 
 async function ActivityData({ orgId }: { orgId: string }) {

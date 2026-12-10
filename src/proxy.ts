@@ -21,6 +21,7 @@ const PUBLIC = [
   "/api/calendar",
   // The office entrance screen (§15.2): its own pairing token, never cookies.
   "/api/attendance/display",
+  "/display",
 ];
 
 export function proxy(request: NextRequest) {
