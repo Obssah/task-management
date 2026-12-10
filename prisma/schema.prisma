@@ -1824,3 +1824,55 @@ model AttendancePhoto {
   @@index([userId])
   @@map("attendance_photos")
 }
+
+enum AttendanceRequestState {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// §15.6 a request to add or change one punch of a day. Approving it adds a punch with the
+/// asked-for time and points the old one at it; the old punch is never changed or removed.
+model AttendanceCorrection {
+  id            String                 @id @default(uuid()) @db.Uuid
+  orgId         String                 @map("org_id") @db.Uuid
+  /// Whose day it is.
+  userId        String                 @map("user_id") @db.Uuid
+  date          String
+  type          PunchType
+  /// The time the punch should have had.
+  at            DateTime
+  reason        String
+  state         AttendanceRequestState @default(PENDING)
+  /// The person, or the manager who recorded it for them.
+  requestedById String                 @map("requested_by_id") @db.Uuid
+  decidedById   String?                @map("decided_by_id") @db.Uuid
+  decidedAt     DateTime?              @map("decided_at")
+  comment       String?
+  /// The punch an approval added.
+  punchId       String?                @map("punch_id") @db.Uuid
+  createdAt     DateTime               @default(now()) @map("created_at")
+
+  @@index([orgId, state])
+  @@index([userId, date])
+  @@map("attendance_corrections")
+}
+
+/// §15.4 permission to punch away from the office on a range of local dates.
+model FieldPermit {
+  id          String    @id @default(uuid()) @db.Uuid
+  orgId       String    @map("org_id") @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  /// YYYY-MM-DD, both ends included, in the person's timezone.
+  startDate   String    @map("start_date")
+  endDate     String    @map("end_date")
+  reason      String
+  grantedById String    @map("granted_by_id") @db.Uuid
+  revokedAt   DateTime? @map("revoked_at")
+  revokedById String?   @map("revoked_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([userId, endDate])
+  @@index([orgId, endDate])
+  @@map("field_permits")
+}

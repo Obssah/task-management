@@ -748,6 +748,17 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
   device. That cannot be prevented from a web page, so it is recorded on the phone (`synced`)
   for the approver to see, and the photo remains the check on who is holding it.
 - Looking at another person's punch photo is written to the audit log.
+- A correction never edits a punch. It adds a punch marked as a correction and points the old
+  one at it, so the first record is always there to read. The day must still be in order
+  after it (in, lunch out, lunch back, out), and days older than 62 days are closed.
+- A person's request waits for their reporting manager, else an Admin. A manager's own entry
+  for a report takes effect at once, with a reason. Nobody decides their own request or
+  reviews their own punch, Super Admin included; another Admin does it.
+- A punch rejected in review stays in the record but no longer counts, so the day becomes
+  incomplete until a correction replaces it.
+- A field permit covers at most 31 days and cannot be granted for days already past (those
+  need a correction). A field punch is asked for by the phone; without a permit it is
+  refused and never falls back to the office rules.
 - Shared kiosk tablet: left out (owner's choice, own phones only). A manager records the
   punch through a correction when a phone is unavailable.
 

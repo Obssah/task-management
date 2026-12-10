@@ -1,4 +1,7 @@
-/** SPEC.md §15.1 to §15.3 (WORKPLAN A1, A2): offices, entrance screens, phones and punches. */
+/**
+ * SPEC.md §15.1 to §15.7 (WORKPLAN A1 to A3): offices, entrance screens, phones, punches,
+ * field permits, corrections, the review list and the live board.
+ */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { codeStep, entranceCode } from "@/lib/domain/attendance-code";
 import { atLocal } from "@/lib/domain/working-time";
@@ -20,7 +23,15 @@ import {
   pendingDevices,
   revokeDevice,
 } from "@/server/attendance/devices";
+import { attendanceBoard, attendanceRecord } from "@/server/attendance/board";
+import {
+  decideCorrection,
+  listCorrections,
+  requestCorrection,
+} from "@/server/attendance/corrections";
 import { site } from "@/server/attendance/passkey";
+import { grantPermit, listPermits, revokePermit } from "@/server/attendance/permits";
+import { flaggedPunches, reviewPunch, reviewQueue } from "@/server/attendance/review";
 import {
   attendanceToday,
   beginPunch,
@@ -57,6 +68,10 @@ beforeAll(async () => {
       night: { tz: TZ },
       hana: { reportsTo: "boss", tz: TZ },
       abel: { tz: TZ },
+      marta: { reportsTo: "boss", tz: TZ },
+      yonas: { reportsTo: "boss", tz: TZ },
+      kebede: { reportsTo: "boss", tz: TZ },
+      tigist: { reportsTo: "boss", tz: TZ },
       guest: { role: "GUEST", tz: TZ },
     },
     {},
@@ -626,6 +641,425 @@ describe("proving the person (§15.3)", () => {
     expect(await beginPunch(await h.me("hana"), at("17:30", day))).toMatchObject({
       ok: false,
       code: "IDENTITY",
+    });
+  });
+});
+
+describe("field work (§15.4)", () => {
+  const d1 = "2026-12-21";
+  const far = north(8000);
+
+  it("needs a permit from the manager or an Admin, never from the person", async () => {
+    expect(await go("marta", "CLOCK_IN", at("09:00", d1), { field: true, ...far })).toMatchObject({
+      ok: false,
+      code: "FORBIDDEN",
+    });
+    const range = { userId: h.users.marta!, startDate: d1, endDate: "2026-12-22" };
+    const now = at("08:00", d1);
+    expect(
+      await grantPermit(await h.me("marta"), { ...range, reason: "Client visit" }, now),
+    ).toMatchObject({ ok: false, code: "FORBIDDEN" });
+    expect(
+      await grantPermit(await h.me("abel"), { ...range, reason: "Client visit" }, now),
+    ).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    const boss = await h.me("boss");
+    expect(await grantPermit(boss, { ...range, reason: " " }, now)).toMatchObject({
+      code: "INVALID",
+    });
+    expect(
+      await grantPermit(boss, { ...range, endDate: "2027-02-10", reason: "Client visit" }, now),
+    ).toMatchObject({ code: "INVALID" });
+    expect(
+      await grantPermit(boss, { ...range, endDate: "2026-12-20", reason: "Client visit" }, now),
+    ).toMatchObject({ code: "INVALID" });
+    expect(
+      await grantPermit(
+        boss,
+        { userId: h.users.marta!, startDate: "2026-12-01", endDate: "2026-12-02", reason: "Past" },
+        now,
+      ),
+    ).toMatchObject({ code: "INVALID" });
+    expect((await grantPermit(boss, { ...range, reason: "Client visit in Adama" }, now)).ok).toBe(
+      true,
+    );
+    expect((await listPermits(boss, now)).team.map((t) => t.person)).toHaveLength(1);
+    expect((await listPermits(await h.me("marta"), now)).mine).toHaveLength(1);
+    expect((await listPermits(await h.me("sara"), now)).team).toHaveLength(0);
+  });
+
+  it("lets the person punch far from the office, still with passkey and photo", async () => {
+    const t = at("09:02", d1);
+    // No fingerprint, no punch: the permit only stands in for the place.
+    expect(
+      await punch(await h.me("marta"), input("CLOCK_IN", t, { field: true, ...far }), META, t),
+    ).toMatchObject({ ok: false, code: "IDENTITY" });
+    expect(await go("marta", "CLOCK_IN", t, { field: true, ...far, photo: "" })).toMatchObject({
+      ok: false,
+      code: "PHOTO",
+    });
+    // Without asking for field mode the office rules apply as ever.
+    expect(await go("marta", "CLOCK_IN", t, far)).toMatchObject({ ok: false, code: "OUTSIDE" });
+
+    const done = await go("marta", "CLOCK_IN", t, { field: true, ...far, code: "none" });
+    if (!done.ok) throw new Error(done.error);
+    const stored = await prisma.attendancePunch.findUniqueOrThrow({ where: { id: done.punch.id } });
+    expect(stored).toMatchObject({ source: "FIELD", officeId: null, distanceM: null });
+    expect(stored.latitude).toBeCloseTo(far.latitude, 5);
+    expect(await prisma.attendancePhoto.count({ where: { punchId: stored.id } })).toBe(1);
+
+    const board = await attendanceBoard(await h.me("boss"), at("10:00", d1));
+    if (!board.ok) throw new Error(board.error);
+    expect(board.people.find((p) => p.userId === h.users.marta)).toMatchObject({
+      status: "in",
+      field: true,
+    });
+  });
+
+  it("stops when the permit is ended, by someone other than the person", async () => {
+    const permit = await prisma.fieldPermit.findFirstOrThrow({ where: { userId: h.users.marta } });
+    const now = at("11:00", d1);
+    expect(await revokePermit(await h.me("marta"), permit.id, now)).toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(await revokePermit(await h.me("abel"), permit.id, now)).toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect((await revokePermit(await h.me("boss"), permit.id, now)).ok).toBe(true);
+    expect(await revokePermit(await h.me("boss"), permit.id, now)).toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(await go("marta", "LUNCH_OUT", at("12:30", d1), { field: true, ...far })).toMatchObject({
+      ok: false,
+      code: "FORBIDDEN",
+    });
+    const audit = await prisma.auditLog.findMany({
+      where: { entityId: permit.id },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(audit.map((a) => a.action)).toEqual([
+      "attendance.permit_grant",
+      "attendance.permit_revoke",
+    ]);
+  });
+});
+
+describe("corrections (§15.6)", () => {
+  const d1 = "2026-12-21";
+  const d2 = "2026-12-22";
+  const ask = (over: object = {}) => ({
+    date: d1,
+    type: "CLOCK_OUT",
+    at: at("17:35", d1).toISOString(),
+    reason: "Forgot to clock out",
+    ...over,
+  });
+  const dayOf = (who: string) =>
+    prisma.attendanceDay.findUniqueOrThrow({
+      where: { userId_date: { userId: h.users[who]!, date: d1 } },
+      include: { punches: { orderBy: { createdAt: "asc" } } },
+    });
+
+  it("a person asks, with a real time on that day and a reason", async () => {
+    expect((await go("yonas", "CLOCK_IN", at("08:55", d1))).ok).toBe(true);
+    const yonas = await h.me("yonas");
+    const now = at("09:00", d2);
+    expect(await requestCorrection(yonas, ask({ reason: "x" }), now)).toMatchObject({
+      code: "INVALID",
+    });
+    expect(await requestCorrection(yonas, ask({ type: "NAP" }), now)).toMatchObject({
+      code: "INVALID",
+    });
+    expect(
+      await requestCorrection(yonas, ask({ at: at("17:35", "2026-12-24").toISOString() }), now),
+    ).toMatchObject({ code: "INVALID" });
+    expect(
+      await requestCorrection(yonas, ask({ at: at("17:35", "2026-12-18").toISOString() }), now),
+    ).toMatchObject({ code: "INVALID" });
+    expect(await requestCorrection(yonas, ask({ date: "2026-13-40" }), now)).toMatchObject({
+      code: "INVALID",
+    });
+    expect(
+      await requestCorrection(
+        yonas,
+        ask({ date: "2026-09-01", at: at("17:35", "2026-09-01").toISOString() }),
+        now,
+      ),
+    ).toMatchObject({ code: "INVALID" });
+
+    expect(await requestCorrection(yonas, ask(), now)).toMatchObject({
+      ok: true,
+      state: "PENDING",
+    });
+    expect(await requestCorrection(yonas, ask(), now)).toMatchObject({ code: "CONFLICT" });
+    // Asking changes nothing yet.
+    expect((await dayOf("yonas")).punches).toHaveLength(1);
+    expect((await listCorrections(yonas)).mine).toHaveLength(1);
+    expect((await listCorrections(yonas)).toDecide).toHaveLength(0);
+  });
+
+  it("the reporting manager or an Admin decides, never the person or a stranger", async () => {
+    const row = await prisma.attendanceCorrection.findFirstOrThrow({
+      where: { userId: h.users.yonas },
+    });
+    const now = at("09:30", d2);
+    expect(await decideCorrection(await h.me("yonas"), row.id, true, null, now)).toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(await decideCorrection(await h.me("abel"), row.id, true, null, now)).toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(await decideCorrection(await h.me("sara"), row.id, true, null, now)).toMatchObject({
+      code: "NOT_FOUND",
+    });
+    const boss = await h.me("boss");
+    expect(await decideCorrection(boss, row.id, false, null, now)).toMatchObject({
+      code: "INVALID",
+    });
+    expect((await listCorrections(boss)).toDecide.map((c) => c.id)).toContain(row.id);
+    expect((await reviewQueue(boss)).corrections.map((c) => c.id)).toContain(row.id);
+    expect((await reviewQueue(await h.me("sara"))).corrections).toHaveLength(0);
+
+    expect((await decideCorrection(boss, row.id, true, null, now)).ok).toBe(true);
+    expect(await decideCorrection(boss, row.id, true, null, now)).toMatchObject({
+      code: "CONFLICT",
+    });
+    const day = await dayOf("yonas");
+    expect(day).toMatchObject({ state: "COMPLETE", workedMin: 520, lateMin: 0 });
+    expect(day.punches[1]).toMatchObject({
+      type: "CLOCK_OUT",
+      source: "CORRECTION",
+      createdById: h.users.boss,
+      at: at("17:35", d1),
+    });
+    const done = await prisma.attendanceCorrection.findUniqueOrThrow({ where: { id: row.id } });
+    expect(done).toMatchObject({ state: "APPROVED", punchId: day.punches[1]!.id });
+  });
+
+  it("a manager records a punch for a report; the old punch is kept and replaced", async () => {
+    const boss = await h.me("boss");
+    const now = at("10:00", d2);
+    const fix = { userId: h.users.yonas!, date: d1, reason: "Guard's book says 09:40" };
+    // After the clock out: does not fit, and leaves nothing behind.
+    expect(
+      await requestCorrection(
+        boss,
+        { ...fix, type: "LUNCH_OUT", at: at("18:00", d1).toISOString() },
+        now,
+      ),
+    ).toMatchObject({ ok: false, code: "INVALID" });
+    expect(await prisma.attendanceCorrection.count({ where: { userId: h.users.yonas } })).toBe(1);
+    expect(
+      await requestCorrection(
+        await h.me("sara"),
+        { ...fix, type: "CLOCK_IN", at: at("09:40", d1).toISOString() },
+        now,
+      ),
+    ).toMatchObject({ ok: false, code: "NOT_FOUND" });
+
+    expect(
+      await requestCorrection(
+        boss,
+        { ...fix, type: "CLOCK_IN", at: at("09:40", d1).toISOString() },
+        now,
+      ),
+    ).toMatchObject({ ok: true, state: "APPROVED" });
+    const day = await dayOf("yonas");
+    expect(day).toMatchObject({ state: "COMPLETE", workedMin: 475, lateMin: 40 });
+    const ins = day.punches.filter((p) => p.type === "CLOCK_IN");
+    expect(ins).toHaveLength(2);
+    expect(ins[0]).toMatchObject({
+      source: "PHONE",
+      at: at("08:55", d1),
+      supersededById: ins[1]!.id,
+    });
+    expect(ins[1]).toMatchObject({ source: "CORRECTION", supersededById: null });
+
+    const audit = await prisma.auditLog.findMany({
+      where: { action: { startsWith: "attendance.correction" }, actorId: h.users.boss },
+    });
+    expect(audit.map((a) => a.action).sort()).toEqual([
+      "attendance.correction_approve",
+      "attendance.correction_record",
+    ]);
+  });
+
+  it("a day with no punches at all can be recorded, and a rejection needs a reason", async () => {
+    const boss = await h.me("boss");
+    const now = at("10:30", d2);
+    const fix = { userId: h.users.kebede!, date: d1, reason: "Phone was stolen" };
+    expect(
+      (
+        await requestCorrection(
+          boss,
+          { ...fix, type: "CLOCK_IN", at: at("09:00", d1).toISOString() },
+          now,
+        )
+      ).ok,
+    ).toBe(true);
+    expect(await dayOf("kebede")).toMatchObject({ state: "INCOMPLETE", workedMin: 0 });
+    expect(
+      (
+        await requestCorrection(
+          boss,
+          { ...fix, type: "CLOCK_OUT", at: at("17:30", d1).toISOString() },
+          now,
+        )
+      ).ok,
+    ).toBe(true);
+    const day = await dayOf("kebede");
+    expect(day).toMatchObject({ state: "COMPLETE", workedMin: 510 });
+    expect(day.scheduledStart).toEqual(at("09:00", d1));
+
+    const kebede = await h.me("kebede");
+    const asked = await requestCorrection(
+      kebede,
+      ask({ type: "LUNCH_OUT", at: at("12:00", d1).toISOString(), reason: "Went for lunch" }),
+      now,
+    );
+    if (!asked.ok) throw new Error(asked.error);
+    expect(
+      (await decideCorrection(boss, asked.id, false, "Lunch needs both punches", now)).ok,
+    ).toBe(true);
+    expect((await listCorrections(kebede)).mine[0]).toMatchObject({
+      state: "REJECTED",
+      comment: "Lunch needs both punches",
+    });
+    expect((await dayOf("kebede")).punches).toHaveLength(2);
+  });
+});
+
+describe("review list and board (§15.6, §15.7)", () => {
+  const d1 = "2026-12-21";
+  let flagged: string;
+
+  it("shows a flagged punch to the manager and Admins only", async () => {
+    const weak = await go("tigist", "CLOCK_IN", at("09:00", d1), {
+      ...north(130),
+      accuracyM: 150,
+    });
+    if (!weak.ok) throw new Error(weak.error);
+    flagged = weak.punch.id;
+    expect((await go("tigist", "CLOCK_OUT", at("17:30", d1))).ok).toBe(true);
+
+    const now = at("18:00", d1);
+    const mine = (await flaggedPunches(await h.me("boss"), now)).find((p) => p.id === flagged);
+    expect(mine).toMatchObject({
+      userId: h.users.tigist,
+      date: d1,
+      hasPhoto: true,
+      flags: ["weak_accuracy", "edge_of_radius"],
+    });
+    expect((await reviewQueue(await h.me("admin"), now)).punches.map((p) => p.id)).toContain(
+      flagged,
+    );
+    expect(await flaggedPunches(await h.me("sara"), now)).toHaveLength(0);
+    expect(await flaggedPunches(await h.me("tigist"), now)).toHaveLength(0);
+    expect(await flaggedPunches(await h.me("guest"), now)).toHaveLength(0);
+  });
+
+  it("a rejected punch stops counting until a correction replaces it", async () => {
+    const now = at("18:10", d1);
+    expect(await reviewPunch(await h.me("tigist"), flagged, true, now)).toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(await reviewPunch(await h.me("abel"), flagged, true, now)).toMatchObject({
+      code: "NOT_FOUND",
+    });
+    const boss = await h.me("boss");
+    expect((await reviewPunch(boss, flagged, false, now)).ok).toBe(true);
+    expect(await reviewPunch(boss, flagged, true, now)).toMatchObject({ code: "CONFLICT" });
+    const where = { userId_date: { userId: h.users.tigist!, date: d1 } };
+    expect(await prisma.attendanceDay.findUniqueOrThrow({ where })).toMatchObject({
+      state: "INCOMPLETE",
+      workedMin: 0,
+    });
+    expect((await flaggedPunches(boss, now)).map((p) => p.id)).not.toContain(flagged);
+
+    expect(
+      await requestCorrection(
+        boss,
+        {
+          userId: h.users.tigist!,
+          date: d1,
+          type: "CLOCK_IN",
+          at: at("09:05", d1).toISOString(),
+          reason: "Seen arriving at 09:05",
+        },
+        now,
+      ),
+    ).toMatchObject({ ok: true });
+    expect(await prisma.attendanceDay.findUniqueOrThrow({ where })).toMatchObject({
+      state: "COMPLETE",
+      workedMin: 505,
+    });
+    expect(
+      await prisma.attendancePunch.findUniqueOrThrow({ where: { id: flagged } }),
+    ).toMatchObject({ reviewState: "REJECTED", reviewedById: h.users.boss });
+  });
+
+  it("an accepted punch counts as it is", async () => {
+    const pending = await prisma.attendancePunch.findFirstOrThrow({
+      where: { userId: h.users.lidya, reviewState: "PENDING" },
+    });
+    // Lidya has no reporting manager, so an Admin reviews.
+    expect(await reviewPunch(await h.me("boss"), pending.id, true)).toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect((await reviewPunch(await h.me("admin"), pending.id, true)).ok).toBe(true);
+    expect(
+      await prisma.attendancePunch.findUniqueOrThrow({ where: { id: pending.id } }),
+    ).toMatchObject({ reviewState: "ACCEPTED", reviewedById: h.users.admin });
+  });
+
+  it("the monthly record is for the person, their manager and Admins", async () => {
+    const own = await attendanceRecord(await h.me("tigist"), h.users.tigist!, "2026-12");
+    if (!own.ok) throw new Error(own.error);
+    expect(own.days.map((d) => d.date)).toEqual([d1]);
+    expect(own.days[0]!.punches.map((p) => [p.type, p.source])).toEqual([
+      ["CLOCK_IN", "CORRECTION"],
+      ["CLOCK_OUT", "PHONE"],
+    ]);
+    expect((await attendanceRecord(await h.me("boss"), h.users.tigist!, "2026-12")).ok).toBe(true);
+    expect((await attendanceRecord(await h.me("admin"), h.users.tigist!, "2026-12")).ok).toBe(true);
+    expect(await attendanceRecord(await h.me("sara"), h.users.tigist!, "2026-12")).toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(await attendanceRecord(await h.me("tigist"), h.users.tigist!, "2026-14")).toMatchObject({
+      code: "INVALID",
+    });
+    const empty = await attendanceRecord(await h.me("tigist"), h.users.tigist!, "2026-11");
+    expect(empty).toMatchObject({ ok: true, days: [] });
+  });
+
+  it("the board follows the working day for people who have not punched", async () => {
+    const boss = await h.me("boss");
+    const row = async (who: string, now: Date) => {
+      const board = await attendanceBoard(boss, now);
+      if (!board.ok) throw new Error(board.error);
+      return board.people.find((p) => p.userId === h.users[who]);
+    };
+    // Wednesday 23 December: Kebede has no punch that day.
+    expect(await row("kebede", at("08:20", "2026-12-23"))).toMatchObject({ status: "expected" });
+    expect(await row("kebede", at("09:05", "2026-12-23"))).toMatchObject({ status: "expected" });
+    expect(await row("kebede", at("09:30", "2026-12-23"))).toMatchObject({ status: "late" });
+    expect(await row("kebede", at("19:00", "2026-12-23"))).toMatchObject({ status: "absent" });
+    expect(await row("kebede", at("10:00", "2026-12-26"))).toMatchObject({ status: "off" });
+    // On the 21st he was recorded in and out by his manager.
+    expect(await row("kebede", at("18:00", d1))).toMatchObject({ status: "out", field: false });
+    // A manager sees direct reports only; an Admin sees everyone but Guests.
+    expect(await row("lidya", at("10:00", d1))).toBeUndefined();
+    const all = await attendanceBoard(await h.me("admin"), at("10:00", d1));
+    if (!all.ok) throw new Error(all.error);
+    const ids = all.people.map((p) => p.userId);
+    expect(ids).toEqual(expect.arrayContaining([h.users.lidya, h.users.admin, h.users.boss]));
+    expect(ids).not.toContain(h.users.guest);
+    expect(await attendanceBoard(await h.me("abel"), at("10:00", d1))).toMatchObject({
+      ok: true,
+      people: [],
+    });
+    expect(await attendanceBoard(await h.me("guest"), at("10:00", d1))).toMatchObject({
+      ok: false,
+      code: "FORBIDDEN",
     });
   });
 });

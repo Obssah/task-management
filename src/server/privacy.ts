@@ -412,6 +412,8 @@ export async function erasePerson(user: CurrentUser, personId: string): Promise<
     await tx.attendancePhoto.deleteMany({ where: { userId: p.id } });
     await tx.attendanceDevice.deleteMany({ where: { userId: p.id } });
     await tx.attendanceChallenge.deleteMany({ where: { userId: p.id } });
+    await tx.attendanceCorrection.deleteMany({ where: { userId: p.id } });
+    await tx.fieldPermit.deleteMany({ where: { userId: p.id } });
     await tx.taskView.deleteMany({ where: { userId: p.id } });
     await tx.leave.deleteMany({ where: { userId: p.id } });
     await recordEvent(tx, {
