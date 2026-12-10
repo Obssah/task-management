@@ -5,10 +5,15 @@
  * column type, unless ALLOW_DESTRUCTIVE=true (set by CI when the pull request carries the
  * "approved-destructive-migration" label).
  */
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const base = process.env.BASE_REF ?? "origin/main";
+// A leading dash would turn the ref into a git option.
+if (base.startsWith("-")) {
+  console.error(`BASE_REF must be a branch or commit, not "${base}".`);
+  process.exit(1);
+}
 const allow = process.env.ALLOW_DESTRUCTIVE === "true";
 const DESTRUCTIVE = [
   /\bDROP\s+TABLE\b/i,
@@ -20,14 +25,17 @@ const DESTRUCTIVE = [
 
 let changed = [];
 try {
-  changed = execSync(`git diff --name-only --diff-filter=AM ${base}...HEAD -- prisma/migrations`, {
-    encoding: "utf8",
-  })
+  // Arguments, not a shell string: BASE_REF comes from a branch name, which may hold shell syntax.
+  changed = execFileSync(
+    "git",
+    ["diff", "--name-only", "--diff-filter=AM", `${base}...HEAD`, "--", "prisma/migrations"],
+    { encoding: "utf8" },
+  )
     .split("\n")
     .filter((f) => f.endsWith(".sql"));
 } catch {
   console.log(`Cannot diff against ${base}; checking all migrations.`);
-  changed = execSync("git ls-files prisma/migrations", { encoding: "utf8" })
+  changed = execFileSync("git", ["ls-files", "prisma/migrations"], { encoding: "utf8" })
     .split("\n")
     .filter((f) => f.endsWith(".sql"));
 }

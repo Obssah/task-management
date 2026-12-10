@@ -1,0 +1,11 @@
+name: CodeQL
+queries:
+  - uses: security-extended
+# One file is not scanned. scripts/load-test.mjs only runs in CI, against a throwaway database,
+# and never ships in an image. Both findings CodeQL has for it describe its job:
+# - js/insufficient-password-hash: it stores a random 256-bit API token as SHA-256, the same way
+#   the app's token service does. A slow password hash only helps for secrets people can guess.
+# - js/file-access-to-http: it reads server action IDs from the build and calls them, the way
+#   the browser does.
+paths-ignore:
+  - scripts/load-test.mjs

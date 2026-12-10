@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: github/codeql-action/init@v4
-        with: { languages: javascript-typescript, queries: security-extended }
+        with: { languages: javascript-typescript, config-file: ./.github/codeql/codeql-config.yml }
       # Code scanning isn't available on this private repository yet, so results are not
       # uploaded unless the repository variable CODE_SCANNING_UPLOAD is "true" (set it once
       # code scanning is turned on). Until then the job fails on any finding instead.
