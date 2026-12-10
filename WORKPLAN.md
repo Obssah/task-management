@@ -91,16 +91,16 @@ Status: `todo` · `doing (name)` · `blocked (why)` · `done`.
 
 Behind the `attendance` feature flag, off by default. A0 must be agreed before A1 starts.
 
-| ID  | Task                                                                                                                                                               | Owner       | Status        | Depends on |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- | ------------- | ---------- |
-| A0  | **Specification**: SPEC.md §15, D76–D79, these rows. Obssah reviews (SPEC.md is his).                                                                              | both        | doing (obssa) | –          |
-| A1  | **Punches**, server side: schema and migration, rules in `src/lib/domain/attendance.ts`, offices, entrance-code screen API, punch with entrance code and location. | Server lead | doing (obssa) | A0         |
-| A2  | **Identity**, server side: attendance phones (passkeys, approval) and punch photos.                                                                                | Server lead | doing (obssa) | A1         |
-| A3  | **Corrections, field permits, review list, live board**, server side.                                                                                              | Server lead | doing (obssa) | A2         |
-| A4  | **Jobs, notifications, monthly export**: reminders, closing forgotten days, absences, photo retention.                                                             | Server lead | doing (obssa) | A3         |
-| A5  | **Employee screens**: punch page, today, monthly record, requests, attendance phone, first-use notice.                                                             | Obssah      | todo          | A2         |
-| A6  | **Manager screens**: live board, review list, approvals, field permits.                                                                                            | Obssah      | todo          | A3         |
-| A7  | **Admin section and entrance screen**: office pin and radius, rules, screens, export; `/display/[token]`.                                                          | Obssah      | todo          | A1, A4     |
+| ID  | Task                                                                                                                                                               | Owner       | Status | Depends on |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- | ------ | ---------- |
+| A0  | **Specification**: SPEC.md §15, D76–D79, these rows. Obssah reviews (SPEC.md is his).                                                                              | both        | done   | –          |
+| A1  | **Punches**, server side: schema and migration, rules in `src/lib/domain/attendance.ts`, offices, entrance-code screen API, punch with entrance code and location. | Server lead | done   | A0         |
+| A2  | **Identity**, server side: attendance phones (passkeys, approval) and punch photos.                                                                                | Server lead | done   | A1         |
+| A3  | **Corrections, field permits, review list, live board**, server side.                                                                                              | Server lead | done   | A2         |
+| A4  | **Jobs, notifications, monthly export**: reminders, closing forgotten days, absences, photo retention.                                                             | Server lead | done   | A3         |
+| A5  | **Employee screens**: punch page, today, monthly record, requests, attendance phone, first-use notice.                                                             | Obssah      | todo   | A2         |
+| A6  | **Manager screens**: live board, review list, approvals, field permits.                                                                                            | Obssah      | todo   | A3         |
+| A7  | **Admin section and entrance screen**: office pin and radius, rules, screens, export; `/display/[token]`.                                                          | Obssah      | todo   | A1, A4     |
 
 ## Useful links
 
