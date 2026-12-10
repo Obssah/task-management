@@ -101,42 +101,52 @@ enum OutboxStatus {
 }
 
 model Organization {
-  id                    String       @id @default(uuid()) @db.Uuid
-  name                  String
-  timezone              String       @default("UTC")
+  id                     String       @id @default(uuid()) @db.Uuid
+  name                   String
+  timezone               String       @default("UTC")
   /// §1.4: optional email-domain allow-list for invitations and SSO. Empty = any domain.
-  allowedEmailDomains   String[]     @default([]) @map("allowed_email_domains")
+  allowedEmailDomains    String[]     @default([]) @map("allowed_email_domains")
   /// §1.4: roles that must use 2FA.
-  require2faRoles       OrgRole[]    @default([]) @map("require_2fa_roles")
+  require2faRoles        OrgRole[]    @default([]) @map("require_2fa_roles")
   /// §1.4: members of restricted workspaces must use 2FA.
-  require2faRestricted  Boolean      @default(true) @map("require_2fa_restricted")
+  require2faRestricted   Boolean      @default(true) @map("require_2fa_restricted")
   /// §7.4: pending approvals remind after this many days and escalate after twice as many.
-  approvalReminderDays  Int          @default(2) @map("approval_reminder_days")
+  approvalReminderDays   Int          @default(2) @map("approval_reminder_days")
   /// §5.1 global default (a default, not a kill switch).
-  trackingDefault       TrackingMode @default(ON) @map("tracking_default")
+  trackingDefault        TrackingMode @default(ON) @map("tracking_default")
   /// §5.4 forgotten timers: idle after N minutes without a heartbeat; "still working?" after
   /// M minutes of continuous running; hard cap per continuous run.
-  idleMinutes           Int          @default(15) @map("idle_minutes")
-  longRunMinutes        Int          @default(120) @map("long_run_minutes")
-  maxRunMinutes         Int          @default(600) @map("max_run_minutes")
+  idleMinutes            Int          @default(15) @map("idle_minutes")
+  longRunMinutes         Int          @default(120) @map("long_run_minutes")
+  maxRunMinutes          Int          @default(600) @map("max_run_minutes")
   /// §5.6 optional weekly timesheet submit and approve flow.
-  timesheetApproval     Boolean      @default(false) @map("timesheet_approval")
+  timesheetApproval      Boolean      @default(false) @map("timesheet_approval")
   /// §6.1 tracking-category switches.
-  viewTracking          Boolean      @default(true) @map("view_tracking")
-  readReceipts          Boolean      @default(true) @map("read_receipts")
-  loginActivity         Boolean      @default(true) @map("login_activity")
+  viewTracking           Boolean      @default(true) @map("view_tracking")
+  readReceipts           Boolean      @default(true) @map("read_receipts")
+  loginActivity          Boolean      @default(true) @map("login_activity")
   /// §6.1 staleness thresholds in working days; null = that flag is off.
-  staleNotOpenedDays    Int?         @default(5) @map("stale_not_opened_days")
-  staleNoUpdateDays     Int?         @default(7) @map("stale_no_update_days")
-  staleNoTimeDays       Int?         @default(5) @map("stale_no_time_days")
+  staleNotOpenedDays     Int?         @default(5) @map("stale_not_opened_days")
+  staleNoUpdateDays      Int?         @default(7) @map("stale_no_update_days")
+  staleNoTimeDays        Int?         @default(5) @map("stale_no_time_days")
   /// §6.3 retention, in days.
-  auditRetentionDays    Int          @default(3650) @map("audit_retention_days")
-  activityRetentionDays Int          @default(365) @map("activity_retention_days")
+  auditRetentionDays     Int          @default(3650) @map("audit_retention_days")
+  activityRetentionDays  Int          @default(365) @map("activity_retention_days")
   /// §9 scorecard: admin weights per component (onTime, accuracy, throughput, reopen,
   /// responsiveness; any non-negative numbers) and the minimum sample of completed tasks.
-  scorecardWeights      Json         @default("{\"onTime\":1,\"accuracy\":1,\"throughput\":1,\"reopen\":1,\"responsiveness\":1}") @map("scorecard_weights")
-  scorecardMinSample    Int          @default(5) @map("scorecard_min_sample")
-  createdAt             DateTime     @default(now()) @map("created_at")
+  scorecardWeights       Json         @default("{\"onTime\":1,\"accuracy\":1,\"throughput\":1,\"reopen\":1,\"responsiveness\":1}") @map("scorecard_weights")
+  scorecardMinSample     Int          @default(5) @map("scorecard_min_sample")
+  /// §15.5 attendance rules. Late counts after the grace period; a lunch longer than
+  /// lunchMaxMin and a location less accurate than accuracyLimitM are flagged; a day with no
+  /// clock out is closed autoCloseAfterMin after the scheduled end.
+  attendanceGraceMin     Int          @default(10) @map("attendance_grace_min")
+  attendanceLunchMin     Int          @default(60) @map("attendance_lunch_min")
+  attendanceLunchMaxMin  Int          @default(90) @map("attendance_lunch_max_min")
+  attendanceAccuracyM    Int          @default(100) @map("attendance_accuracy_m")
+  attendanceAutoCloseMin Int          @default(360) @map("attendance_auto_close_min")
+  /// §15.9 punch photos are deleted after this many days.
+  attendancePhotoDays    Int          @default(90) @map("attendance_photo_days")
+  createdAt              DateTime     @default(now()) @map("created_at")
 
   users       User[]
   workspaces  Workspace[]
@@ -1610,4 +1620,140 @@ model ImportJob {
   @@index([state, createdAt])
   @@index([userId, createdAt])
   @@map("import_jobs")
+}
+
+// --- Attendance (SPEC.md §15) ---------------------------------------------------------------
+
+enum PunchType {
+  CLOCK_IN
+  LUNCH_OUT
+  LUNCH_IN
+  CLOCK_OUT
+}
+
+enum PunchSource {
+  /// At the office: entrance code and location checked.
+  PHONE
+  /// §15.4 away from the office under a field permit.
+  FIELD
+  /// §15.6 added by an approved correction.
+  CORRECTION
+  /// §15.5 written by the system when a day is closed without a clock out.
+  AUTO_CLOSE
+}
+
+enum PunchReview {
+  NONE
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum AttendanceDayState {
+  OPEN
+  COMPLETE
+  INCOMPLETE
+  ABSENT
+  LEAVE
+  HOLIDAY
+}
+
+/// §15.2 an office: the pin, the radius and the secret the entrance codes are derived from.
+model Office {
+  id         String    @id @default(uuid()) @db.Uuid
+  orgId      String    @map("org_id") @db.Uuid
+  name       String
+  latitude   Float
+  longitude  Float
+  radiusM    Int       @map("radius_m")
+  timezone   String
+  /// Never leaves the server: the entrance screen is sent codes, not this.
+  qrSecret   String    @map("qr_secret")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  displays OfficeDisplay[]
+
+  @@index([orgId])
+  @@map("offices")
+}
+
+/// §15.2 a paired entrance screen. Only a hash of its token is stored.
+model OfficeDisplay {
+  id          String    @id @default(uuid()) @db.Uuid
+  orgId       String    @map("org_id") @db.Uuid
+  officeId    String    @map("office_id") @db.Uuid
+  office      Office    @relation(fields: [officeId], references: [id], onDelete: Cascade)
+  label       String
+  tokenHash   String    @unique @map("token_hash")
+  createdById String    @map("created_by_id") @db.Uuid
+  lastSeenAt  DateTime? @map("last_seen_at")
+  revokedAt   DateTime? @map("revoked_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([officeId])
+  @@map("office_displays")
+}
+
+/// §15.5 one working day of one person, with the minutes worked out from its punches.
+model AttendanceDay {
+  id             String             @id @default(uuid()) @db.Uuid
+  orgId          String             @map("org_id") @db.Uuid
+  userId         String             @map("user_id") @db.Uuid
+  /// YYYY-MM-DD of the clock in, in the person's timezone.
+  date           String
+  timezone       String
+  state          AttendanceDayState @default(OPEN)
+  /// The schedule as it was on the day; null on a day off.
+  scheduledStart DateTime?          @map("scheduled_start")
+  scheduledEnd   DateTime?          @map("scheduled_end")
+  lateMin        Int                @default(0) @map("late_min")
+  earlyLeaveMin  Int                @default(0) @map("early_leave_min")
+  lunchMin       Int                @default(0) @map("lunch_min")
+  workedMin      Int                @default(0) @map("worked_min")
+  overtimeMin    Int                @default(0) @map("overtime_min")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  punches AttendancePunch[]
+
+  @@unique([userId, date])
+  @@index([orgId, date])
+  @@index([state, scheduledEnd])
+  @@map("attendance_days")
+}
+
+/// §15.1 a punch. Append-only: a database trigger refuses deletes and changes to who, when
+/// and which punch. A correction adds a punch and points the old one at it.
+model AttendancePunch {
+  id             String        @id @default(uuid()) @db.Uuid
+  orgId          String        @map("org_id") @db.Uuid
+  dayId          String        @map("day_id") @db.Uuid
+  day            AttendanceDay @relation(fields: [dayId], references: [id])
+  userId         String        @map("user_id") @db.Uuid
+  type           PunchType
+  /// Server time.
+  at             DateTime
+  source         PunchSource
+  officeId       String?       @map("office_id") @db.Uuid
+  latitude       Float?
+  longitude      Float?
+  accuracyM      Float?        @map("accuracy_m")
+  distanceM      Float?        @map("distance_m")
+  ip             String?
+  userAgent      String?       @map("user_agent")
+  /// §15.6 reasons a manager should look at it; never a reason to refuse.
+  flags          String[]      @default([])
+  reviewState    PunchReview   @default(NONE) @map("review_state")
+  reviewedById   String?       @map("reviewed_by_id") @db.Uuid
+  reviewedAt     DateTime?     @map("reviewed_at")
+  /// Set when a correction replaced this punch.
+  supersededById String?       @map("superseded_by_id") @db.Uuid
+  createdById    String?       @map("created_by_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  @@index([dayId])
+  @@index([userId, at])
+  @@index([orgId, reviewState])
+  @@map("attendance_punches")
 }

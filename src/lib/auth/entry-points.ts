@@ -67,6 +67,14 @@ export const ENTRY_POINTS: Record<string, Guard> = {
       "service: taskWhere + commentWhere(actor) + can(task.comment|writeManagerComment|manageFollowUps); inbox rows re-checked; approvals: approverIds, never requester",
   },
   "src/app/api/push/route.ts": "session",
+  // Attendance (§15): attendance flag, no Guests, own punches only; the entrance code and
+  // the office radius are checked by the punch service, the time is the server's.
+  "src/app/api/attendance/route.ts": {
+    policy: "attendanceGate (flag, not Guest) + own day only; punch: entrance code + geofence",
+  },
+  // Entrance screen: pairing token (SHA-256 stored) → current code of its office only;
+  // revoked, archived or flag off → 404.
+  "src/app/api/attendance/display/route.ts": "token",
   "src/app/actions/time.ts": {
     policy:
       "service: taskWhere(actor) + can(task.trackTime|task.correctTime|task.setTrackingOverride); timers and entries own-only unless correcting; timesheets: self, reporting manager or Admin, restricted tasks merged",
