@@ -706,3 +706,44 @@ Choices the spec left open, or deviations from it. Format: decision, alternative
 
 - The run context gained `quiet`: still audited, still live on open boards, but `notify()`
   and the integration event are skipped. Only imports use it.
+
+## D76. Attendance: location only at the moment of a punch
+
+- SPEC §0 listed GPS as out of scope. The owner asked (2026-12-10) for attendance that proves
+  a person is at the office, so §0 now excludes continuous location tracking and §15 reads the
+  location once per punch.
+- Alternatives: office network address only (the office line has no fixed address); no
+  location at all (anyone could punch from home).
+
+## D77. Attendance: an entrance code and the location, both
+
+- A phone's location can be faked, so it is never the only proof of place. The entrance
+  screen shows a code that changes every 30 seconds; a photo of it sent to someone at home
+  expires before it can be used.
+- The code is a link the phone's own camera opens, so no scanner library and no camera
+  permission is needed to read it. Alternative: scanning inside the app (not supported by
+  every phone browser).
+- Mixed strictness (owner's choice): identity failures and "clearly outside" refuse; weak
+  accuracy is accepted and flagged.
+
+## D78. Attendance: passkeys on one approved phone, checked on every punch
+
+- `@simplewebauthn/server` and `@simplewebauthn/browser` (MIT), used directly. Better Auth's
+  passkey plugin adds a way to sign in; attendance needs a fresh check with user verification
+  tied to one punch, which is not a sign-in.
+- One approved phone per person, approved by the reporting manager or an Admin, so someone
+  who knows a colleague's password cannot register their own phone.
+- A photo with every punch for spot checks. Automatic face matching was left out: more
+  sensitive data and more ways to refuse an honest person.
+- Shared kiosk tablet: left out (owner's choice, own phones only). A manager records the
+  punch through a correction when a phone is unavailable.
+
+## D79. Attendance: photos in the database, punches append-only
+
+- Photos are small JPEGs (about 480 px) in their own table with an expiry, like
+  `ExportJob.data`: there is no file storage in this app, and the database is already backed
+  up and erased with the person. Alternative: object storage (one more service to run).
+- A database trigger refuses deletes and changes to who, when and which punch. Corrections
+  add a punch and mark the old one superseded, so the original record always remains.
+- Corrections copy the timesheet submit and decide pattern rather than the approval engine,
+  which needs a task and a workspace.
