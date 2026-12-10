@@ -52,11 +52,13 @@ const DAY_OFF_SHIFT_MS = 8 * 3_600_000;
 
 /** §15.5: still open this long after the scheduled end means the clock out was forgotten. */
 export function isForgotten(
-  day: Pick<AttendanceDay, "scheduledEnd" | "createdAt">,
+  day: Pick<AttendanceDay, "scheduledEnd" | "createdAt"> & { punches: readonly PunchAt[] },
   autoCloseMin: number,
   now: Date,
 ): boolean {
-  const end = day.scheduledEnd ?? new Date(day.createdAt.getTime() + DAY_OFF_SHIFT_MS);
+  // The clock in, not the row's creation time: the punch carries the server's clock.
+  const began = day.punches[0]?.at ?? day.createdAt;
+  const end = day.scheduledEnd ?? new Date(began.getTime() + DAY_OFF_SHIFT_MS);
   return now.getTime() > end.getTime() + autoCloseMin * 60_000;
 }
 
