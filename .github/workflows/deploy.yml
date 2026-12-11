@@ -34,7 +34,7 @@ jobs:
       SHA: ${{ inputs.sha || github.sha }}
       IMAGE_PREFIX: ghcr.io/${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { ref: "${{ inputs.sha || github.sha }}", fetch-depth: 0 }
 
       - name: Production only from a commit on main that passed CI
