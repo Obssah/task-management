@@ -139,7 +139,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: next-build }
       - run: tar -xf next-build.tar && rm next-build.tar
       # Retried: the runner's package mirror is sometimes unreachable for a moment.
@@ -174,7 +174,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: next-build }
       - run: tar -xf next-build.tar && rm next-build.tar
       # Retried: the runner's package mirror is sometimes unreachable for a moment.
